@@ -260,7 +260,19 @@ export function mapStravaActivityToWorkoutRows(activity = {}, laps = [], userId,
   const id = `strava-${activity.id}`;
   const startDate = activity.start_date_local || activity.start_date;
   const timeStream = streamValues(streams, "time");
+  const lapIndexes = laps.map((lap) => Number(lap.lap_index));
+  const reservedLapIndexes = new Set(lapIndexes.filter((index) => Number.isInteger(index) && index > 0 && index <= 2147483647));
+  const usedLapIndexes = new Set();
+  let fallbackLapIndex = 1;
   const lapRows = laps.map((lap, index) => {
+    let lapIndex = lapIndexes[index];
+    if (!reservedLapIndexes.has(lapIndex) || usedLapIndexes.has(lapIndex)) {
+      while (reservedLapIndexes.has(fallbackLapIndex) || usedLapIndexes.has(fallbackLapIndex)) {
+        fallbackLapIndex += 1;
+      }
+      lapIndex = fallbackLapIndex++;
+    }
+    usedLapIndexes.add(lapIndex);
     const streamHr = lapHrFromStreams(lap, index, laps, streams);
     const avgHr = validHr(lap.average_heartrate) || streamHr.avgHr;
     const maxHr = validHr(lap.max_heartrate) || streamHr.maxHr;
@@ -271,7 +283,7 @@ export function mapStravaActivityToWorkoutRows(activity = {}, laps = [], userId,
 
     return {
       workout_id: id,
-      lap_index: numberOrZero(lap.lap_index) || index + 1,
+      lap_index: lapIndex,
       name: lap.name || `Lap ${index + 1}`,
       exercise_type: "",
       lap_role: "work",
