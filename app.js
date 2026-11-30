@@ -11952,6 +11952,7 @@ function bindEvents() {
 }
 
 function init() {
+  import("./data/garminConnection.js").then(m=>m.bindGarminConnection()).catch(()=>{});
   state.workouts = normalizeAppWorkouts(state.workouts);
   saveWorkouts(state.workouts);
   persistAutoFilledBikeHr();

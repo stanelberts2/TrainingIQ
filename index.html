@@ -548,6 +548,13 @@
         <section class="view" id="data" aria-label="Data">
           <div class="content-grid">
             <article class="panel">
+              <div class="panel-header"><div><p class="panel-label">Garmin Connect · Personal API</p><h2>Garmin-verbinding</h2></div></div>
+              <p>Controleer je persoonlijke Garmin-databronnen. Deze test leest uitsluitend gegevens en wijzigt geen trainingen of analyses.</p>
+              <button type="button" class="primary-button" id="garminCheckButton">Garmin-verbinding testen</button>
+              <p id="garminStatus" role="status">Nog niet getest.</p>
+              <div id="garminSources" class="detail-list"></div>
+            </article>
+            <article class="panel">
               <div class="panel-header">
                 <div>
                   <p class="panel-label">Supabase sync</p>
