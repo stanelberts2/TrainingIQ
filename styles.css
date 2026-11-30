@@ -3856,3 +3856,10 @@ label,
     padding: 16px;
   }
 }
+
+/* V1 workspace uses existing panel/form tokens; allow wrapping on small screens. */
+#v1Tabs {flex-wrap:wrap;}
+#v1WorkspaceContent, #logbookFilters {min-width:0;}
+#v1WorkspaceContent .summary-card {overflow-wrap:anywhere;}
+#v1WorkspaceContent input, #v1WorkspaceContent select, #v1WorkspaceContent textarea, #logbookFilters input, #logbookFilters select {max-width:100%; min-width:0;}
+#v1WorkoutNote, #v1WorkoutType {width:100%;}

@@ -31,6 +31,19 @@ create table if not exists public.knowledge_entries (
  context_pack text not null default '',
  created_at timestamptz not null default now()
 );
+create table if not exists public.workout_logbook_entries (
+ user_id uuid not null references auth.users(id) on delete cascade,
+ workout_id text not null,
+ note text not null default '' check(length(note)<=4000),
+ training_type text not null default '' check(length(training_type)<=300),
+ primary key(user_id,workout_id),
+ foreign key(user_id,workout_id) references public.workouts(user_id,id) on delete cascade
+);
+alter table public.workout_logbook_entries enable row level security;
+revoke all on public.workout_logbook_entries from anon,public;
+grant select,insert,update,delete on public.workout_logbook_entries to authenticated;
+create policy workout_logbook_entries_owner on public.workout_logbook_entries for all to authenticated
+ using ((select auth.uid())=user_id) with check ((select auth.uid())=user_id);
 alter table public.planned_sessions enable row level security;
 alter table public.knowledge_entries enable row level security;
 revoke all on public.planned_sessions,public.knowledge_entries from anon,public;

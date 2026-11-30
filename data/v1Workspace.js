@@ -26,7 +26,8 @@ function fieldHTML(f,row,workouts) {
 }
 
 export function createV1Workspace({getWorkouts,getUser}) {
-  let tab="plans", rows=[], edit=null, generation=0, busy=false, month=localDateKey().slice(0,7);
+  let tab="plans", rows=[], edit=null, generation=0, busy=false, month=localDateKey().slice(0,7), activeOwner=null;
+  function resetForUser(owner){if(owner===activeOwner)return;activeOwner=owner;generation++;rows=[];edit=null;if(root())root().textContent="";status("");}
   const root=()=>document.querySelector("#v1WorkspaceContent");
   const status=msg=>{document.querySelector("#v1WorkspaceStatus").textContent=msg;};
   async function client() {
@@ -51,7 +52,7 @@ export function createV1Workspace({getWorkouts,getUser}) {
   function paint() {
     if(!root())return;
     const def=cfg[tab], visible=tab==="plans"?rows.filter(r=>r.session_date?.startsWith(month)):rows;
-    document.querySelectorAll("[data-v1-tab]").forEach(b=>{b.classList.toggle("is-active",b.dataset.v1Tab===tab);b.setAttribute("aria-pressed",String(b.dataset.v1Tab===tab));b.disabled=busy;});
+    document.querySelectorAll("[data-v1-tab]").forEach(b=>{b.classList.toggle("is-active",b.dataset.v1Tab===tab);b.setAttribute("aria-pressed",String(b.dataset.v1Tab===tab));});
     root().innerHTML=(tab==="plans"?'<label>Trainingsmaand<input type="month" id="v1Month" value="'+esc(month)+'"></label>':'')+
       '<div class="detail-list">'+(visible.map(card).join("")||'<p class="empty-state">Nog geen items.</p>')+'</div>'+
       '<h3>'+esc(edit?"Item bewerken":def.title)+'</h3><form id="v1EntryForm" class="workout-form">'+
@@ -66,8 +67,8 @@ export function createV1Workspace({getWorkouts,getUser}) {
       const {data,error}=await c.from(cfg[current].table).select("*").eq("user_id",uid).order(cfg[current].order,{ascending:current!=="records"&&current!=="knowledge"}).limit(1000);
       if(token!==generation||owner!==getUser()?.id)return;
       if(error)throw error;
-      rows=data||[];paint();
-    }catch(error){if(token===generation){root().textContent="";status("Niet beschikbaar: "+error.message);}}
+      rows=data||[];paint();return true;
+    }catch(error){if(token===generation){root().textContent="";status("Niet beschikbaar: "+error.message);}return false;}
   }
   async function save(form) {
     if(busy)return;
@@ -82,7 +83,7 @@ export function createV1Workspace({getWorkouts,getUser}) {
       }else if(type==="date"||type==="workout")payload[name]=value||null;
       else payload[name]=value;
     }
-    if(current==="knowledge"&&payload.source_url&&!/^https?:\/\//i.test(payload.source_url))throw Error("Gebruik een http(s)-bron.");
+    if(current==="knowledge"&&payload.source_url&&!/^https?:\/\//.test(payload.source_url))throw Error("Gebruik een http(s)-bron.");
     if(current==="plans"&&payload.completed_workout_id&&!getWorkouts().some(w=>String(w.id)===payload.completed_workout_id))throw Error("Kies een bestaande workout.");
     busy=true;form.querySelector('button[type="submit"]').disabled=true;
     try{
@@ -91,7 +92,7 @@ export function createV1Workspace({getWorkouts,getUser}) {
       const result=row?await query.update(payload).eq("id",row.id).eq("user_id",uid).select("id").single():await query.insert({...payload,user_id:uid}).select("id").single();
       if(result.error)throw result.error;
       if(current==="plans")month=payload.session_date.slice(0,7);
-      await refresh();status("Opgeslagen.");
+      if(await refresh())status("Opgeslagen.");
     }finally{busy=false;const b=form.querySelector('button[type="submit"]');if(b)b.disabled=false;}
   }
   function bind(){
@@ -104,9 +105,9 @@ export function createV1Workspace({getWorkouts,getUser}) {
       const b=e.target.closest("[data-v1-edit]");if(b){edit=rows.find(r=>r.id===b.dataset.v1Edit)||null;paint();return;}
       const d=e.target.closest("[data-v1-delete]");if(!d||!window.confirm("Dit item verwijderen?"))return;
       busy=true;d.disabled=true;
-      try{const {c,uid}=await client();const {error}=await c.from(cfg[tab].table).delete().eq("id",d.dataset.v1Delete).eq("user_id",uid).select("id").single();if(error)throw error;await refresh();status("Verwijderd.");}
+      try{const {c,uid}=await client();const {error}=await c.from(cfg[tab].table).delete().eq("id",d.dataset.v1Delete).eq("user_id",uid).select("id").single();if(error)throw error;if(await refresh())status("Verwijderd.");}
       catch(error){status("Niet verwijderd: "+error.message);}finally{busy=false;d.disabled=false;}
     });
   }
-  return {bind,refresh};
+  return {bind,refresh,resetForUser};
 }
