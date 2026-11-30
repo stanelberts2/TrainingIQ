@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { classifyWorkout } from "../data/analysisClassification.js";
+import { classifyWorkout, isEligibleZ2Bike, isEligibleZ2Run } from "../data/analysisClassification.js";
 
 function workout(overrides = {}) {
   return {
@@ -95,6 +95,16 @@ function reasons(result) {
   }));
   assert.equal(result.eligible, false);
   assert.ok(reasons(result).has("manual_exclusion"));
+}
+
+{
+  assert.equal(isEligibleZ2Run(workout({ title: "10k Easy run", workoutType: "run" })), true);
+  assert.equal(isEligibleZ2Run(workout({ title: "Easy long run", workoutType: "run" })), true);
+  assert.equal(isEligibleZ2Run(workout({ title: "Duurloop" })), false);
+  assert.equal(isEligibleZ2Run(workout({ title: "Z2 VO2 max intervallen" })), false);
+  assert.equal(isEligibleZ2Bike(workout({ sport: "cycling", title: "Easy Bike" })), true);
+  assert.equal(isEligibleZ2Bike(workout({ sport: "cycling", title: "Easy Ride" })), false);
+  assert.equal(isEligibleZ2Bike(workout({ sport: "cycling", title: "Z2 Bike intervals" })), false);
 }
 
 console.log("analysisClassification tests passed");
