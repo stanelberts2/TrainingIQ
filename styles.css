@@ -3868,3 +3868,12 @@ label,
 .v1-calendar>span {text-align:center;font-size:.8rem;}
 .v1-calendar .calendar-day {min-width:0;display:grid;justify-items:center;gap:2px;min-height:44px;}
 .v1-calendar .calendar-day small {font-size:.7rem;}
+
+/* Prevent an intrinsic-width navigation track from widening the mobile shell. */
+@media (max-width: 980px) {
+  .app-shell { grid-template-columns: minmax(0, 1fr); width:100%; }
+  .sidebar, .main, .nav-list, .view, .panel, #v1WorkspaceContent { min-width:0; max-width:100%; }
+  .nav-list { grid-template-columns:none; grid-auto-flow:column; grid-auto-columns:minmax(104px,max-content); overflow-x:auto; }
+  .v1-calendar { width:100%; min-width:0; max-width:100%; }
+  #v1WorkspaceContent .workout-form { grid-template-columns:minmax(0,1fr); }
+}
