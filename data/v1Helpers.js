@@ -60,3 +60,55 @@ export function nextWeekCopies(rows, selectedDate) {
     notes:r.notes||"", completed_workout_id:null
   })).filter(p=>!rows.some(r=>r.session_date===p.session_date&&r.title===p.title&&r.sport===p.sport));
 }
+
+// Only propose an unambiguous one-to-one same-day, same-sport match.
+// Never overwrite manual links or silently classify a workout as completed.
+export function suggestPlanMatches(plans, workouts, today=localDateKey()) {
+  const used=new Set(plans.filter(p=>p.completed_workout_id).map(p=>String(p.completed_workout_id)));
+  const remaining=plans.filter(p=>!p.completed_workout_id&&p.session_date<=today&&["running","cycling","strength","hyrox"].includes(p.sport));
+  const candidates=new Map();
+  for(const p of remaining){
+    const hits=workouts.filter(w=>w.id&&!used.has(String(w.id))&&w.date===p.session_date&&w.sport===p.sport&&Number(w.durationMin)>0&&
+      (p.duration_min==null||Number(p.duration_min)<=0||Math.abs(Number(w.durationMin)-Number(p.duration_min))<=Math.max(10,Number(p.duration_min)*0.25))&&
+      (p.distance_km==null||Number(p.distance_km)<=0||Number(w.distanceKm)>0&&Math.abs(Number(w.distanceKm)-Number(p.distance_km))<=Math.max(0.5,Number(p.distance_km)*0.25)));
+    candidates.set(p.id,hits);
+  }
+  const occurrences=new Map();
+  for(const hits of candidates.values())for(const w of hits)occurrences.set(String(w.id),(occurrences.get(String(w.id))||0)+1);
+  return remaining.flatMap(p=>{const hits=candidates.get(p.id);return hits.length===1&&occurrences.get(String(hits[0].id))===1?[{plan:p,workout:hits[0]}]:[];});
+}
+
+// A portable snapshot of user-owned workspace records, never auth credentials.
+// Restoring is additive: only original UUIDs and whitelisted fields are accepted.
+export const BACKUP_FORMAT="trainingiq-v1-backup";
+const RESTORE_COLUMNS={
+ plans:["id","title","session_date","sport","phase","duration_min","distance_km","completed_workout_id","notes","created_at"],
+ goals:["id","title","sport","segment_type","metric_name","target_value","target_unit","baseline_value","current_value","due_date","status","notes","created_at"],
+ records:["id","workout_id","segment_type","metric_name","metric_value","metric_unit","achieved_at","source","notes","created_at"],
+ knowledge:["id","title","category","source_url","published_on","summary","takeaways","context_pack","created_at"],
+ logbook:["workout_id","note","training_type"]
+};
+export function prepareWorkspaceRestore(backup,uid,existingWorkoutIds){
+ if(!uid||backup?.format!==BACKUP_FORMAT||backup.ownerId!==uid)throw Error("Dit is geen TrainingIQ-back-up van dit account.");
+ const ids=new Set(existingWorkoutIds.map(String));
+ const result={};let skippedNotes=0;
+ for(const [key,columns] of Object.entries(RESTORE_COLUMNS)){
+  if(!Array.isArray(backup[key])||backup[key].length>10000)throw Error("Ongeldige back-up: "+key);
+  result[key]=[];
+  const seen=new Set();
+  for(const item of backup[key]){
+   if(!item||typeof item!=="object"||Array.isArray(item))throw Error("Ongeldige rij: "+key);
+   if(item.user_id!=null&&item.user_id!==uid)throw Error("Back-up bevat gegevens van een ander account.");
+   const id=key==="logbook"?item.workout_id:item.id;
+   if(typeof id!=="string"||!id||(key!=="logbook"&&!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)))throw Error("Ongeldig record-ID: "+key);
+   if(seen.has(id))throw Error("Dubbel record-ID: "+key);
+   seen.add(id);
+   if(key==="logbook"&&!ids.has(id)){skippedNotes++;continue;}
+   const row={user_id:uid};
+   for(const k of columns)if(Object.hasOwn(item,k)){const v=item[k];if(v!==null&&typeof v!=="string"&&typeof v!=="number")throw Error("Ongeldige waarde: "+k);row[k]=v;}
+   for(const field of ["completed_workout_id","workout_id"])if(key!=="logbook"&&row[field]&&!ids.has(String(row[field])))row[field]=null;
+   result[key].push(row);
+  }
+ }
+ return {rows:result,skippedNotes};
+}

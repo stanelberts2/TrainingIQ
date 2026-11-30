@@ -1,4 +1,4 @@
-import { localDateKey, daysUntil, plannedComparison, monthGrid, weekMonday, shiftDate, goalProgress, nextWeekCopies } from "./v1Helpers.js";
+import { localDateKey, daysUntil, plannedComparison, monthGrid, weekMonday, shiftDate, goalProgress, nextWeekCopies, suggestPlanMatches, BACKUP_FORMAT, prepareWorkspaceRestore } from "./v1Helpers.js";
 
 const cfg = {
   plans: {table:"planned_sessions", title:"Training plannen", order:"session_date", fields:[
@@ -55,9 +55,11 @@ export function createV1Workspace({getWorkouts,getUser}) {
     const week=weekMonday(selectedDay||month+"-01"), weekEnd=shiftDate(week,7);
     const weekRows=rows.filter(r=>r.session_date>=week&&r.session_date<weekEnd);
     const calendar=tab==="plans"?'<label>Trainingsmaand<input type="month" id="v1Month" value="'+esc(month)+'"></label><div class="v1-calendar" aria-label="Trainingskalender">'+["Ma","Di","Wo","Do","Vr","Za","Zo"].map(d=>'<span>'+d+'</span>').join("")+monthGrid(month).map(date=>{const n=rows.filter(r=>r.session_date===date).length;return '<button type="button" class="calendar-day'+(date===selectedDay?' is-selected':'')+(date.startsWith(month)?'':' is-muted')+(n?' has-workout':'')+'" data-v1-day="'+date+'" aria-label="'+date+', '+n+' geplande trainingen" aria-pressed="'+(date===selectedDay)+'">'+Number(date.slice(-2))+(n?'<small>'+n+'</small>':'')+'</button>';}).join("")+'</div><p>'+esc(selectedDay||"Hele maand")+'</p><button class="ghost-button compact-button" type="button" data-v1-all-days>Hele maand</button><p>Week van '+esc(week)+' · '+weekRows.filter(r=>plannedComparison(r,getWorkouts()).workout).length+'/'+weekRows.length+' gekoppeld</p><button class="ghost-button compact-button" type="button" data-v1-copy-week '+(!weekRows.length?'disabled':'')+'>Kopieer deze week naar volgende week</button>':'';
+    const suggestions=tab==="plans"?suggestPlanMatches(rows,getWorkouts()).filter(m=>selectedDay?m.plan.session_date===selectedDay:m.plan.session_date.startsWith(month)):[];
+    const suggestedHTML=suggestions.length?'<div class="summary-card"><strong>Automatische koppelvoorstellen ('+suggestions.length+')</strong><span>Alleen eenduidige matches op datum, sport en geplande duur/afstand. Controleer en bevestig zelf.</span>'+suggestions.map(m=>'<div><span>'+esc(m.plan.title)+' → '+esc(m.workout.title)+' · '+esc(m.plan.session_date)+'</span><button type="button" class="ghost-button compact-button" data-v1-match="'+esc(m.plan.id)+'">Koppelen</button></div>').join("")+'</div>':'';
     const knowledgeFilter=tab==="knowledge"?'<label>Zoek in kennis<input id="v1KnowledgeQuery" type="search" value="'+esc(knowledgeQuery)+'"></label><label>Categorie<select id="v1KnowledgeCategory"><option value="">Alle categorieën</option>'+cfg.knowledge.fields.find(f=>f[0]==="category")[4].map(v=>'<option value="'+esc(v)+'"'+(v===knowledgeCategory?' selected':'')+'>'+esc(v)+'</option>').join("")+'</select></label>':'';
     document.querySelectorAll("[data-v1-tab]").forEach(b=>{b.classList.toggle("is-active",b.dataset.v1Tab===tab);b.setAttribute("aria-pressed",String(b.dataset.v1Tab===tab));});
-    root().innerHTML=calendar+knowledgeFilter+
+    root().innerHTML=calendar+suggestedHTML+knowledgeFilter+
       '<div class="detail-list" id="v1EntryList">'+(visible.map(card).join("")||'<p class="empty-state">Nog geen items.</p>')+'</div>'+
       '<h3>'+esc(edit?"Item bewerken":def.title)+'</h3><form id="v1EntryForm" class="workout-form">'+
       def.fields.map(f=>fieldHTML(f,edit||(tab==="plans"&&selectedDay?{session_date:selectedDay}:{}),getWorkouts())).join("")+
@@ -67,7 +69,7 @@ export function createV1Workspace({getWorkouts,getUser}) {
     const result=[];
     for(let start=0;;start+=500){
       let query=c.from(table).select("*").eq("user_id",uid).order(order,{ascending});
-      if(order!=="id")query=query.order("id",{ascending:true});
+      if(order!=="id"&&table!=="workout_logbook_entries")query=query.order("id",{ascending:true});
       const {data,error}=await query.range(start,start+499);
       if(error)throw error;
       result.push(...(data||[]));
@@ -130,13 +132,83 @@ export function createV1Workspace({getWorkouts,getUser}) {
       setTimeout(()=>URL.revokeObjectURL(url),1000);status("Export gemaakt.");
     }catch(error){status("Export niet gelukt: "+error.message);}finally{busy=false;}
   }
+  async function exportBackup(){
+    if(busy)return;
+    const owner=getUser()?.id;busy=true;status("Back-up wordt samengesteld…");
+    try{
+      const {c,uid}=await client();
+      const backup={format:BACKUP_FORMAT,ownerId:uid,exportedAt:new Date().toISOString()};
+      for(const [key,def] of Object.entries(cfg))backup[key]=await allRows(c,uid,def.table);
+      backup.logbook=await allRows(c,uid,"workout_logbook_entries","workout_id");
+      backup.workouts=await allRows(c,uid,"workouts");
+      // Child tables do not carry user_id. Scope by verified parent IDs and RLS.
+      const ids=backup.workouts.map(r=>r.id);
+      for(const table of ["workout_laps","workout_segments","activity_streams","detected_intervals"]){
+        backup[table]=[];
+        for(let i=0;i<ids.length;i+=40){
+          const batch=ids.slice(i,i+40);
+          for(let offset=0;;offset+=100){
+            const {data,error}=await c.from(table).select("*").in("workout_id",batch).order("id").range(offset,offset+99);
+            if(error)throw error;
+            backup[table].push(...(data||[]));
+            if((data||[]).length<100)break;
+          }
+        }
+      }
+      if(owner!==getUser()?.id)return;
+      const url=URL.createObjectURL(new Blob([JSON.stringify(backup,null,2)],{type:"application/json"}));
+      const a=document.createElement("a");a.href=url;a.download="trainingiq-backup-"+localDateKey()+".json";a.click();
+      setTimeout(()=>URL.revokeObjectURL(url),1000);status("Back-up gedownload (bevat persoonlijke trainingsgegevens).");
+    }catch(error){status("Back-up mislukt: "+error.message);}finally{busy=false;}
+  }
+  async function restoreBackup(file){
+    if(busy||!file)return;
+    const owner=getUser()?.id;busy=true;
+    let inserted=0,skipped=0,failed=0;
+    try{
+      if(file.size>250*1024*1024)throw Error("Bestand is te groot voor herstel via de browser.");
+      const backup=JSON.parse(await file.text());
+      const {c,uid}=await client();
+      const existing=await allRows(c,uid,"workouts");
+      const prepared=prepareWorkspaceRestore(backup,uid,existing.map(r=>r.id));
+      const total=Object.values(prepared.rows).reduce((n,r)=>n+r.length,0);
+      if(!window.confirm("Ontbrekende planning, doelen, records, kennis en notities herstellen? Maximaal "+total+" items. Bestaande records en workouts blijven ongemoeid."))return;
+      skipped=prepared.skippedNotes;
+      for(const [key,rows] of Object.entries(prepared.rows)){
+        const table=key==="logbook"?"workout_logbook_entries":cfg[key].table;
+        for(const row of rows){
+          if(owner!==getUser()?.id)throw Error("Account gewijzigd; herstel gestopt.");
+          const {error}=await c.from(table).insert(row);
+          if(error){if(error.code==="23505")skipped++;else failed++;}else inserted++;
+        }
+      }
+      await refresh();
+      status("Herstel: "+inserted+" toegevoegd, "+skipped+" overgeslagen, "+failed+" mislukt. Workouts niet gewijzigd.");
+    }catch(error){status("Herstel gestopt: "+error.message+" ("+inserted+" toegevoegd, "+skipped+" overgeslagen, "+failed+" mislukt).");}
+    finally{busy=false;}
+  }
   function bind(){
+    document.querySelector("#v1FullBackup")?.addEventListener("click",exportBackup);
+    document.querySelector("#v1RestoreFile")?.addEventListener("change",e=>{const file=e.target.files?.[0];e.target.value="";restoreBackup(file);});
     document.querySelector("#v1ExportWorkspace")?.addEventListener("click",exportWorkspace);
     document.querySelector("#v1Tabs")?.addEventListener("click",e=>{const b=e.target.closest("[data-v1-tab]");if(b&&!busy){tab=b.dataset.v1Tab;refresh();}});
     root()?.addEventListener("submit",async e=>{if(e.target.id!=="v1EntryForm")return;e.preventDefault();try{await save(e.target);}catch(error){status("Niet opgeslagen: "+error.message);}});
     root()?.addEventListener("change",e=>{if(e.target.id==="v1Month"&&e.target.value){month=e.target.value;selectedDay="";edit=null;paint();}if(e.target.id==="v1KnowledgeCategory"){knowledgeCategory=e.target.value;paint();}if(e.target.id==="v1KnowledgeQuery"){knowledgeQuery=e.target.value;paint();}});
     root()?.addEventListener("click",async e=>{
       if(busy)return;
+      const matchButton=e.target.closest("[data-v1-match]");
+      if(matchButton){
+        const match=suggestPlanMatches(rows,getWorkouts()).find(m=>String(m.plan.id)===matchButton.dataset.v1Match);
+        if(!match){status("Voorstel is niet meer beschikbaar.");return;}
+        busy=true;matchButton.disabled=true;
+        try{
+          const {c,uid}=await client();
+          const {data,error}=await c.from("planned_sessions").update({completed_workout_id:match.workout.id}).eq("id",match.plan.id).eq("user_id",uid).is("completed_workout_id",null).select("id").single();
+          if(error||!data)throw error||Error("Training is ondertussen gewijzigd.");
+          if(await refresh())status("Training gekoppeld.");
+        }catch(error){status("Niet gekoppeld: "+error.message);}finally{busy=false;matchButton.disabled=false;}
+        return;
+      }
       const day=e.target.closest("[data-v1-day]");
       if(day){selectedDay=day.dataset.v1Day;month=selectedDay.slice(0,7);edit=null;paint();return;}
       if(e.target.closest("[data-v1-all-days]")){selectedDay="";edit=null;paint();return;}

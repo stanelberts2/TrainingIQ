@@ -245,14 +245,20 @@ export async function loadSupabaseWorkouts() {
   const supabase = getSupabaseClient();
   if (!supabase) return { workouts: [], error: new Error("Supabase is not configured.") };
 
-  const { data, error } = await supabase
-    .from("workouts")
-    .select("*, workout_laps(*), workout_segments(*)")
-    .order("date", { ascending: false });
-
-  if (error) return { workouts: [], error };
-
-  return { workouts: workoutsFromSupabaseRows(data), error: null };
+  // Page explicitly: PostgREST defaults to a maximum result size.
+  const rows = [];
+  for (let offset=0;;offset+=100) {
+    const { data, error } = await supabase
+      .from("workouts")
+      .select("*, workout_laps(*), workout_segments(*)")
+      .order("date", { ascending: false })
+      .order("id", { ascending: true })
+      .range(offset, offset+99);
+    if (error) return { workouts: [], error };
+    rows.push(...(data || []));
+    if ((data || []).length < 100) break;
+  }
+  return { workouts: workoutsFromSupabaseRows(rows), error: null };
 }
 
 export async function saveSupabaseWorkout(workout) {
