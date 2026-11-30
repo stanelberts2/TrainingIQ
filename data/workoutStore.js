@@ -395,6 +395,34 @@ function compactWorkoutRawPayload(rawPayload = {}) {
     stravaActivity: compactStravaActivity(rawPayload.stravaActivity),
     activity: compactStravaActivity(rawPayload.activity),
     stream_summary: compactStreamSummary(rawPayload.stream_summary || rawPayload.streamSummary),
+    intervalsIcu: compactIntervalsIcuPayload(rawPayload.intervalsIcu || rawPayload.intervals_icu),
+  });
+}
+
+function compactIntervalsIcuPayload(payload = {}) {
+  if (!payload || typeof payload !== "object") return undefined;
+  return compactObject({
+    id: payload.id,
+    syncedAt: payload.syncedAt,
+    score: payload.score,
+    title: payload.title,
+    date: payload.date,
+    sport: payload.sport,
+    workoutType: payload.workoutType,
+    durationMin: payload.durationMin,
+    distanceKm: payload.distanceKm,
+    avgHr: payload.avgHr,
+    avgWatts: payload.avgWatts,
+    load: payload.load,
+    lapDetailStatus: payload.lapDetailStatus,
+    lapSource: payload.lapSource,
+    lapSourceKind: payload.lapSourceKind,
+    lapSourceArray: payload.lapSourceArray,
+    manualDetectionBasis: payload.manualDetectionBasis,
+    lapArrayOptions: Array.isArray(payload.lapArrayOptions) ? payload.lapArrayOptions.slice(0, 12) : undefined,
+    laps: compactIntervalsForStorage(payload.laps),
+    manualLaps: compactIntervalsForStorage(payload.manualLaps),
+    automaticLaps: compactIntervalsForStorage(payload.automaticLaps),
   });
 }
 
@@ -442,10 +470,25 @@ function compactIntervalRawPayload(rawPayload = {}) {
     metricUnavailableReason: rawPayload.metricUnavailableReason,
     hrFilledFromWorkoutAverage: rawPayload.hrFilledFromWorkoutAverage,
     maxHrFilledFromWorkout: rawPayload.maxHrFilledFromWorkout,
+    analysisLapSource: rawPayload.analysisLapSource,
+    source: rawPayload.source,
+    lapSource: rawPayload.lapSource,
+    intervalsIcuSourceArray: rawPayload.intervalsIcuSourceArray,
+    intervalsIcuLapId: rawPayload.intervalsIcuLapId,
+    sourceArray: rawPayload.sourceArray,
+    manual: rawPayload.manual,
+    isManual: rawPayload.isManual,
+    manualLap: rawPayload.manualLap,
+    manualDetection: rawPayload.manualDetection,
+    manualDetectionReason: rawPayload.manualDetectionReason,
     avg_watts: rawPayload.avg_watts,
     avgWatts: rawPayload.avgWatts,
     lapId: rawPayload.lapId,
     stravaLapId: rawPayload.stravaLapId,
+    id: rawPayload.id,
+    resource_state: rawPayload.resource_state,
+    start_index: rawPayload.start_index,
+    end_index: rawPayload.end_index,
     fitLinkedFromFile: rawPayload.fitLinkedFromFile,
     fitLapSource: rawPayload.fitLapSource,
     fitLap: compactObject({

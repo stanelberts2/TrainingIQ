@@ -15,12 +15,16 @@ Deno.serve(async (req) => {
 
     const apiKey = getSecret("INTERVALS_ICU_API_KEY");
     const athleteId = normalizeAthleteId(Deno.env.get("INTERVALS_ICU_ATHLETE_ID") || "0");
-    const headers = {
+    const csvHeaders = {
       Authorization: `Basic ${btoa(`API_KEY:${apiKey}`)}`,
       Accept: "text/csv",
     };
+    const jsonHeaders = {
+      Authorization: `Basic ${btoa(`API_KEY:${apiKey}`)}`,
+      Accept: "application/json",
+    };
 
-    const activities = await fetchIntervalsActivities(athleteId, headers, days);
+    const activities = await fetchIntervalsActivities(athleteId, csvHeaders, days);
     const summaries = activities.slice(0, maxActivities).map(summarizeIntervalsActivity);
     const supabase = createServiceClient();
     const oldest = new Date();
@@ -48,6 +52,8 @@ Deno.serve(async (req) => {
 
       matched += 1;
       const existingPayload = match.workout.raw_payload || {};
+      const detail = summary.id ? await fetchIntervalsActivityDetail(summary.id, jsonHeaders) : null;
+      const lapDetail = extractIntervalsIcuLaps(detail);
       const intervalsIcu = {
         id: summary.id,
         syncedAt: new Date().toISOString(),
@@ -61,6 +67,16 @@ Deno.serve(async (req) => {
         avgHr: summary.avgHr,
         avgWatts: summary.avgWatts,
         load: summary.load,
+        lapDetailStatus: lapDetail.status,
+        lapSource: lapDetail.sourceArray,
+        lapSourceKind: lapDetail.sourceKind,
+        lapSourceArray: lapDetail.sourceArray,
+        manualDetectionBasis: lapDetail.manualDetectionBasis,
+        lapArrayOptions: lapDetail.arrayOptions,
+        laps: lapDetail.laps,
+        manualLaps: lapDetail.manualLaps,
+        automaticLaps: lapDetail.automaticLaps,
+        rawStructure: lapDetail.rawStructure,
         raw: summary.raw,
       };
 
@@ -130,6 +146,17 @@ async function fetchIntervalsActivities(athleteId: string, headers: Record<strin
   return parseCsv(text);
 }
 
+async function fetchIntervalsActivityDetail(activityId: string, headers: Record<string, string>) {
+  const response = await fetch(`${INTERVALS_BASE_URL}/activity/${activityId}?intervals=true`, { headers });
+  const text = await response.text();
+  if (!response.ok) return { error: text || `Intervals.icu activity detail error ${response.status}` };
+  try {
+    return JSON.parse(text);
+  } catch {
+    return { error: "Intervals.icu detail response was not JSON." };
+  }
+}
+
 function parseCsv(text: string) {
   const lines = text.split(/\r?\n/).filter((line) => line.trim());
   if (lines.length < 2) return [];
@@ -138,6 +165,210 @@ function parseCsv(text: string) {
     const values = splitCsvLine(line);
     return Object.fromEntries(headers.map((header, index) => [header, values[index] || ""]));
   });
+}
+
+const INTERVALS_MANUAL_ARRAY_NAMES = new Set([
+  "manual_laps",
+  "device_laps",
+  "garmin_laps",
+  "activity_laps",
+  "recording_laps",
+]);
+
+const INTERVALS_AUTOMATIC_ARRAY_NAMES = new Set([
+  "intervals",
+  "icu_intervals",
+  "work_intervals",
+  "laps",
+  "lap_data",
+  "splits",
+  "auto_splits",
+]);
+
+function extractIntervalsIcuLaps(detail: any) {
+  if (!detail || typeof detail !== "object" || detail.error) {
+    return emptyLapDetail(detail?.error || "Geen detaildata opgehaald.");
+  }
+
+  const rawStructure = intervalsRawStructure(detail);
+  const candidates = [
+    "manual_laps",
+    "device_laps",
+    "garmin_laps",
+    "activity_laps",
+    "recording_laps",
+    "laps",
+    "lap_data",
+    "intervals",
+    "icu_intervals",
+    "work_intervals",
+    "splits",
+    "auto_splits",
+  ].map((name) => ({
+    name,
+    rows: Array.isArray(detail[name]) ? detail[name] : [],
+    kind: intervalsIcuSourceKind(name),
+  })).filter((candidate) => candidate.rows.length)
+    .map((candidate) => ({
+      ...candidate,
+      manualEvidence: manualEvidenceForRows(candidate.rows, candidate.name),
+      sampleKeys: sampleKeys(candidate.rows[0]),
+    }));
+
+  if (!candidates.length) return emptyLapDetail("Geen lap-arrays in Intervals.icu detailresponse.", rawStructure);
+
+  const manualCandidate = candidates.find((candidate) => candidate.kind === "intervals_icu_manual" && candidate.manualEvidence);
+  const selected = manualCandidate || candidates[0];
+  const mapped = selected.rows
+    .map((row: any, index: number) => mapIntervalsIcuLap(row, index, selected.name, selected.kind, selected.manualEvidence))
+    .filter((lap: any) => lap.durationSeconds || lap.distanceMeters || lap.name);
+
+  const manualLaps = selected.kind === "intervals_icu_manual" && selected.manualEvidence ? mapped : [];
+  const automaticLaps = selected.kind === "automatic" ? mapped : [];
+
+  return {
+    status: mapped.length ? "ok" : "empty",
+    sourceArray: selected.name,
+    sourceKind: selected.kind,
+    manualDetectionBasis: selected.manualEvidence || "manual status niet betrouwbaar vast te stellen",
+    arrayOptions: candidates.map((candidate) => ({
+      name: candidate.name,
+      count: candidate.rows.length,
+      kind: candidate.kind,
+      manualEvidence: candidate.manualEvidence || "",
+      sampleKeys: candidate.sampleKeys,
+    })),
+    laps: mapped,
+    manualLaps,
+    automaticLaps,
+    rawStructure,
+  };
+}
+
+function emptyLapDetail(reason: string, rawStructure: Record<string, any> | null = null) {
+  return {
+    status: "missing",
+    sourceArray: "",
+    sourceKind: "",
+    manualDetectionBasis: reason,
+    arrayOptions: [],
+    laps: [],
+    manualLaps: [],
+    automaticLaps: [],
+    rawStructure,
+  };
+}
+
+function intervalsIcuSourceKind(arrayName: string) {
+  const normalized = String(arrayName || "").toLowerCase();
+  if (INTERVALS_MANUAL_ARRAY_NAMES.has(normalized)) return "intervals_icu_manual";
+  if (INTERVALS_AUTOMATIC_ARRAY_NAMES.has(normalized)) return "automatic";
+  return "";
+}
+
+function manualEvidenceForRows(rows: Record<string, any>[], sourceArray: string) {
+  const explicit = rows.find((row) => explicitManualEvidence(row));
+  if (explicit) return `explicit_field:${explicitManualEvidence(explicit)}`;
+  if (INTERVALS_MANUAL_ARRAY_NAMES.has(String(sourceArray || "").toLowerCase())) return `source_array:${sourceArray}:unverified`;
+  return "";
+}
+
+function explicitManualEvidence(row: Record<string, any> = {}) {
+  const fields = [
+    "manual",
+    "is_manual",
+    "manualLap",
+    "manual_lap",
+    "athlete_marked",
+    "pressed",
+    "pressed_lap",
+    "device_lap",
+    "recording_lap",
+  ];
+  return fields.find((field) => truthyManualValue(row[field])) || "";
+}
+
+function truthyManualValue(value: any) {
+  return value === true || value === 1 || value === "1" || String(value || "").toLowerCase() === "true";
+}
+
+function intervalsRawStructure(detail: Record<string, any>) {
+  const topLevelKeys = Object.keys(detail || {}).slice(0, 80);
+  const arrayFields = topLevelKeys
+    .filter((key) => Array.isArray(detail[key]))
+    .map((key) => ({
+      name: key,
+      count: detail[key].length,
+      sampleKeys: sampleKeys(detail[key][0]),
+    }));
+  return { topLevelKeys, arrayFields };
+}
+
+function sampleKeys(row: Record<string, any> = {}) {
+  if (!row || typeof row !== "object") return [];
+  return Object.keys(row).slice(0, 30);
+}
+
+function sourceMetadataForRow(row: Record<string, any>, sourceArray: string, sourceKind: string, manualEvidence: string) {
+  const sourceKeys = sampleKeys(row);
+  return {
+    provider: "intervals_icu",
+    sourceArray,
+    sourceKind,
+    manualEvidence,
+    originalKeys: sourceKeys,
+    originalType: firstAny(row, ["type", "Type", "kind", "category", "Category", "zone", "Zone"]) || "",
+    originalRole: firstAny(row, ["role", "Role", "lap_role", "interval_type", "intervalType"]) || "",
+    originalName: firstAny(row, ["name", "Name", "label", "Label"]) || "",
+  };
+}
+
+function mapIntervalsIcuLap(row: Record<string, any>, index: number, sourceArray: string, sourceKind: string, manualEvidence: string) {
+  const durationSeconds = durationSecondsFromAny(row, [
+    "moving_time",
+    "elapsed_time",
+    "duration",
+    "secs",
+    "seconds",
+    "Time",
+  ]);
+  const distanceMeters = distanceMetersFromAny(row, ["distance", "Distance", "total_distance"]);
+  const avgHr = Math.round(numberFromAny(row, ["average_heartrate", "avg_hr", "Average HR", "Avg HR", "hr"]));
+  const maxHr = Math.round(numberFromAny(row, ["max_heartrate", "max_hr", "Max HR"]));
+  const avgWatts = Math.round(numberFromAny(row, ["weighted_average_watts", "avg_watts", "Average Watts", "power", "watts"]));
+  const startOffsetSeconds = durationSecondsFromAny(row, ["start_offset_seconds", "start", "offset", "start_sec"]);
+  const lapId = firstAny(row, ["id", "Id", "lap_id", "interval_id"]) || `${sourceArray}-${index + 1}`;
+  const role = String(firstAny(row, ["lapRole", "lap_role", "role", "Role", "type", "Type", "interval_type", "intervalType"]) || "").toLowerCase();
+  const sourceMetadata = sourceMetadataForRow(row, sourceArray, sourceKind, manualEvidence);
+  const analysisLapSource = sourceKind === "intervals_icu_manual" && manualEvidence
+    ? "intervals_icu_manual"
+    : sourceKind || "intervals_icu";
+
+  return {
+    intervalIndex: index + 1,
+    name: firstAny(row, ["name", "Name", "label", "Label"]) || `Lap ${index + 1}`,
+    exerciseType: "",
+    lapRole: role,
+    effortGoal: "",
+    startOffsetSeconds,
+    durationSeconds,
+    distanceMeters,
+    avgHr: validHr(avgHr),
+    maxHr: validHr(maxHr),
+    avgPace: paceFromSecondsAndMeters(durationSeconds, distanceMeters),
+    sourceMetadata,
+    rawPayload: {
+      analysisLapSource,
+      source: "intervals_icu",
+      lapSource: analysisLapSource,
+      intervalsIcuSourceArray: sourceArray,
+      intervalsIcuLapId: lapId,
+      manual: analysisLapSource === "intervals_icu_manual",
+      manualDetection: manualEvidence,
+      avg_watts: avgWatts || undefined,
+      sourceMetadata,
+    },
+  };
 }
 
 function splitCsvLine(line: string) {
@@ -214,6 +445,20 @@ function numberFromActivity(activity: Record<string, string>, keys: string[]) {
   return Number.isFinite(value) ? value : 0;
 }
 
+function firstAny(object: Record<string, any>, keys: string[]) {
+  for (const key of keys) {
+    const value = object?.[key];
+    if (value !== undefined && value !== null && String(value).trim() !== "") return String(value).trim();
+  }
+  return "";
+}
+
+function numberFromAny(object: Record<string, any>, keys: string[]) {
+  const raw = firstAny(object, keys).replace(",", ".");
+  const value = Number(raw);
+  return Number.isFinite(value) ? value : 0;
+}
+
 function durationSecondsFromActivity(activity: Record<string, string>, keys: string[]) {
   const raw = firstValue(activity, keys);
   if (!raw) return 0;
@@ -226,10 +471,41 @@ function durationSecondsFromActivity(activity: Record<string, string>, keys: str
   return numberFromActivity(activity, keys);
 }
 
+function durationSecondsFromAny(object: Record<string, any>, keys: string[]) {
+  const raw = firstAny(object, keys);
+  if (!raw) return 0;
+  const text = raw.trim();
+  if (/^\d+:\d{2}(:\d{2})?$/.test(text)) {
+    const parts = text.split(":").map((part) => Number(part));
+    if (parts.length === 2) return (parts[0] * 60) + parts[1];
+    return (parts[0] * 3600) + (parts[1] * 60) + parts[2];
+  }
+  return numberFromAny(object, keys);
+}
+
 function distanceMetersFromActivity(activity: Record<string, string>, keys: string[]) {
   const value = numberFromActivity(activity, keys);
   if (!value) return 0;
   return value < 500 ? value * 1000 : value;
+}
+
+function distanceMetersFromAny(object: Record<string, any>, keys: string[]) {
+  const value = numberFromAny(object, keys);
+  if (!value) return 0;
+  return value < 500 ? value * 1000 : value;
+}
+
+function validHr(value: number) {
+  const hr = Math.round(Number(value) || 0);
+  return hr >= 35 && hr <= 230 ? hr : 0;
+}
+
+function paceFromSecondsAndMeters(seconds: number, meters: number) {
+  const distanceKm = Number(meters || 0) / 1000;
+  if (!distanceKm) return "";
+  const secondsPerKm = Math.round(Number(seconds || 0) / distanceKm);
+  if (!secondsPerKm || !Number.isFinite(secondsPerKm)) return "";
+  return `${Math.floor(secondsPerKm / 60)}:${String(secondsPerKm % 60).padStart(2, "0")}/km`;
 }
 
 function normalizeDate(value: string) {

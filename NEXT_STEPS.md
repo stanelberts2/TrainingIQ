@@ -67,4 +67,7 @@ Na deze stap is de Strava-datakwaliteit gecontroleerd:
 - Load-model opnieuw beoordelen: betrouwbaarder maken met Intervals.icu/Garmin-load waar beschikbaar en TrainIQ-proxy alleen als fallback.
 - Prikkelbepaling aanscherpen: beter bepalen of een training Z2, threshold, VO2max, HYROX, herstel of kracht is.
 - Vergelijkingsmodel aanscherpen: per trainingssoort bepalen welke sessies echt vergelijkbaar zijn en welke uitgesloten moeten worden.
+- Dashboard-planning uitbreiden: race datum, trainingsfase (build/specific/peak/taper) en geplande versus uitgevoerde sessies als echte data opslaan in plaats van vaste weekdoelen in de frontend.
 - Mobiele/iPad layout verbeteren zodra de analyseflow inhoudelijk goed staat.
+- Multi-user accountfase voorbereiden: vrienden moeten later een eigen account kunnen maken, met strikt gescheiden eigen data per gebruiker.
+- Passkey/Face ID-login echt toevoegen zodra de basis-login stabiel is; voorlopig werkt Face ID via opgeslagen wachtwoorden/iCloud Sleutelhanger.
