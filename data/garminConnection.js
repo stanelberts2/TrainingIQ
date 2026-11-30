@@ -10,14 +10,18 @@ export function bindGarminConnection(){
   try{
    const client=getSupabaseClient();
    if(!client)throw Error("Log in bij Supabase.");
+   const before=await client.auth.getUser();
+   if(before.error||!before.data.user)throw Error("Log in bij Supabase.");
    const {data,error}=await client.functions.invoke("garmin-connection-check",{body:{}});
+   const after=await client.auth.getUser();
+   if(after.error||after.data.user?.id!==before.data.user.id){status.textContent="Log opnieuw in om Garmin te testen.";return;}
    if(error)throw Error("De beveiligde verbindingscheck is niet beschikbaar.");
    if(data?.status!=="connected"){status.textContent=statusLabels[data?.status]||"Garmin niet verbonden.";return;}
    status.textContent="Garmin-sleutel geaccepteerd. Databronnen gecontroleerd voor "+data.range.startDate+" t/m "+data.range.endDate+".";
    for(const item of data.sources||[]){
     const row=document.createElement("div");row.className="summary-card";
     const title=document.createElement("strong");title.textContent=names[item.name]||item.name;
-    const desc=document.createElement("span");desc.textContent=item.state==="data"?"Gegevens beschikbaar"+(item.count===null?"":" · "+item.count+" records"):item.state==="empty"?"Geen gegevens in deze periode":item.state==="unavailable"?"Niet beschikbaar (HTTP "+item.httpStatus+")":"Geen geldig antwoord";
+    const desc=document.createElement("span");desc.textContent=item.state==="data"?(item.count===null?"Antwoord ontvangen":"Gegevens beschikbaar · "+item.count+" records"):item.state==="empty"?"Geen gegevens in deze periode":item.state==="unavailable"?"Niet beschikbaar (HTTP "+item.httpStatus+")":"Geen geldig antwoord";
     row.append(title,desc);list.append(row);
    }
   }catch(error){status.textContent=error.message;}finally{button.disabled=false;}
