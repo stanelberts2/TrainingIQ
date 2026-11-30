@@ -1,3 +1,5 @@
+import { readFile } from "node:fs/promises";
+import { test } from "node:test";
 import assert from "node:assert/strict";
 import { getZ2PeriodProgress } from "../data/z2PeriodProgress.js";
 
@@ -232,3 +234,71 @@ function z2RunWithDecoupling(id, date, decouplingPct, durationMin = 60, paceSecP
 }
 
 console.log("z2PeriodProgress tests passed");
+
+test("Analyse and workout detail use the same reference, candidates and Z2 period metrics", async () => {
+  const appUrl = new URL("../app.js", import.meta.url);
+  const source = await readFile(appUrl, "utf8");
+  // Run the actual screen renderers without booting browser events or cloud sync.
+  const app = source
+    .replace(/(from )"(\.\/[^"]+)"/g, (_, prefix, path) => prefix + JSON.stringify(new URL(path, appUrl)))
+    .replace("import { getZ2PeriodProgress }", "import { getZ2PeriodProgress as calculateZ2Progress }")
+    .replace("workouts: loadStoredWorkouts()", "workouts: []")
+    .replace(/\binit\(\);\s*$/, "export { state, els, renderZ2Analysis, renderWorkoutComparabilityDebug, calls };");
+  const harness = `
+    const document = { querySelector: () => ({}), querySelectorAll: () => [] };
+    const calls = [];
+    function getZ2PeriodProgress(reference, candidates) {
+      const result = calculateZ2Progress(reference, candidates);
+      calls.push({ reference, candidates, result });
+      return result;
+    }
+  `;
+  const { state, els, renderZ2Analysis, renderWorkoutComparabilityDebug, calls } =
+    await import(`data:text/javascript;base64,${Buffer.from(harness + app).toString("base64")}`);
+
+  const reference = z2RunWithDecoupling("reference", "2026-08-20", 2, 60, 300, 136);
+  const candidates = [
+    z2RunWithDecoupling("lower", "2026-02-18", 4, 48, 360, 142),
+    z2Run("no-decoupling", "2026-03-02", 60, 330, 138),
+    z2RunWithDecoupling("upper", "2026-08-01", 6, 72, 320, 140),
+    reference,
+    z2Run("too-old", "2026-02-17", 60),
+    z2Run("too-short", "2026-06-01", 47),
+    z2Run("too-long", "2026-06-02", 73),
+    z2Run("after-reference", "2026-08-21", 60),
+  ];
+  state.workouts = candidates;
+  state.selectedWorkoutId = reference.id;
+
+  renderZ2Analysis();
+  const detail = renderWorkoutComparabilityDebug(reference);
+  assert.ok(detail.includes("Z2-periodevergelijking"));
+  assert.ok(els.z2Analysis.innerHTML.includes(detail.trim()));
+  assert.equal(calls.length, 2);
+  for (const call of calls) {
+    assert.equal(call.reference, reference);
+    assert.equal(call.candidates, candidates);
+    const { groups, period, durationComparison, metrics, sessions } = call.result;
+    assert.deepEqual(groups.baseline.workoutIds, ["lower", "no-decoupling"]);
+    assert.deepEqual(groups.recent.workoutIds, ["upper", "reference"]);
+    assert.deepEqual(period, { startDate: "2026-02-18", endDate: "2026-08-20", lookbackDays: 183 });
+    assert.equal(durationComparison.minDurationSec, 2880);
+    assert.equal(durationComparison.maxDurationSec, 4320);
+    assert.deepEqual(sessions.map(({ id }) => id), ["lower", "no-decoupling", "upper", "reference"]);
+    assert.equal(sessions[1].decouplingPct, null);
+    assert.deepEqual(
+      [metrics.avgPace.baselineSecPerKm, metrics.avgPace.recentSecPerKm].map(Math.round),
+      [345, 310],
+    );
+    assert.deepEqual([metrics.avgHr.baselineBpm, metrics.avgHr.recentBpm], [140, 138]);
+    assert.deepEqual(
+      [metrics.decoupling.baselinePercent, metrics.decoupling.recentPercent].map(Math.round),
+      [4, 4],
+    );
+    for (const metric of [metrics.avgPace, metrics.avgHr, metrics.efficiency]) {
+      assert.deepEqual([metric.baselineSampleCount, metric.recentSampleCount], [2, 2]);
+    }
+    assert.deepEqual([metrics.decoupling.baselineSampleCount, metrics.decoupling.recentSampleCount], [1, 2]);
+  }
+  assert.deepEqual(calls[0].result, calls[1].result);
+});

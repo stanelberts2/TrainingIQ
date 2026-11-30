@@ -130,14 +130,14 @@ Niet als volledig getest beschouwen: sensorbetrouwbaarheid, slechte-evidence-gat
 incomplete work coverage, echte activity-ID overlap en conflict-confidence. Hiervoor
 bestaat geen afdoende centrale beslisregel; geen green tests met verzonnen policy.
 
-## Handmatige controle door Stan
+## Handmatige controle
 
-Geen echte workouts opgehaald. Gebruik de eerder door Stan genoemde trainingen:
-1. VO2 18x400 van 19 aug 2026: 18 workreps; vergelijk hoofdkaart met centrale debug.
-2. VO2 6x1000 met laatste rep 4:00/km: zes reps en herstel per baseline controleren.
-3. Threshold 6x1000: identieke worklaps bij uiteenlopende herstelduur; reps/pace nakijken.
-4. Threshold 2x10 met 284m/306m partials: twee complete blocks en geen fake nul-decay.
-5. 60-minuten Z2-run: totale duurvenster, ontbrekende baseline-decoupling en HR-n tellen.
+Gebruik workouts of synthetische fixtures met deze kenmerken:
+1. VO2 met korte werkreps: vergelijk hoofdkaart met centrale debug.
+2. VO2 met langere werkreps: controleer alle reps en herstel per baseline.
+3. Threshold met uiteenlopende herstelduur: controleer de geselecteerde werkreps en pace.
+4. Threshold met twee complete blokken en onvolledige laps: controleer dat decay ontbreekt.
+5. Continue Z2-run: controleer het venster voor totale duur en tel de bruikbare HR- en decouplingmetingen.
 
 ## Vrijgave en exact volgende stap
 

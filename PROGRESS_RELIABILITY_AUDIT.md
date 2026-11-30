@@ -146,17 +146,15 @@ Do not change expectations simply to achieve a green suite.
 
 ## Manual verification and next step
 
-No production workout data was fetched or modified. Suggested checks refer to workouts
-identified by the user in this conversation, not independently verified stored records:
+No production workout data was fetched or modified. Suggested checks:
 
-- 19 Aug 2026, VO2 18x400 R:1': compare only another 400m session; contrast the main
-  Analysis family card with the selected workout's exact-structure period debug.
-- The user's VO2 6x1000: inspect real work reps and recovery durations in every
-  selected baseline session before trusting the displayed pace improvement.
-- The user's threshold 2x10: when only two reconstructed blocks exist, decay should
-  remain unavailable, not zero in baseline/recent aggregation.
-- The user's 60-minute Z2: verify date labels, full duration selection and missing
-  decoupling sample counts. Date/window corrections do not alter its metric formulas.
+- Compare a short-rep VO2 workout with workouts of the same rep distance. Contrast
+  the main Analysis family card with the selected workout's exact-structure period debug.
+- For longer VO2 reps, inspect work reps and recovery durations in each baseline session.
+- When only two threshold blocks can be reconstructed, decay should remain unavailable
+  in baseline/recent aggregation.
+- For a continuous Z2 run, verify date labels, full duration selection and missing
+  decoupling sample counts.
 
 First approve one canonical structure-progress path for the visible Analysis cards
 (recommended: existing central helpers), and define the evidence/recovery/HR and

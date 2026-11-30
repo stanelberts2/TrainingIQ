@@ -2657,6 +2657,7 @@ function renderZ2Group(group) {
         </div>
       </div>
       ${renderZ2ProgressCards(group, currentStats, previousStats)}
+      ${group.key === "run" ? renderZ2ReferenceComparison() : ""}
       ${renderZ2TestZoneCard(group.key, currentStats, workouts)}
       ${renderZ2DataQualityPanel(group.key, sourceWorkouts)}
       ${renderZ2ErgComparisonPanel(group.key, sourceWorkouts)}
@@ -3399,7 +3400,7 @@ function renderZ2ProgressCards(group, currentStats, previousStats) {
   return `
     <div class="z2-progress-grid">
       <article class="z2-progress-card ${verdict.tone}">
-        <span>Progressie</span>
+        <span>Progressie tussen kalenderperiodes</span>
         <strong>${verdict.title}</strong>
         <small>${verdict.detail}</small>
       </article>
@@ -5463,6 +5464,31 @@ function renderRunningProgressSummaryDebug(selectedWorkout) {
   </section>`;
 }
 
+function renderZ2ReferenceComparison() {
+  const references = sortedWorkouts().filter((workout) => (
+    getWorkoutAnalysisRoute(workout).analysisRoute === ANALYSIS_ROUTES.Z2_RUN
+  ));
+  const selected = references.find((workout) => workout.id === state.selectedWorkoutId) || references[0];
+  if (!selected) return "";
+
+  return `
+    <div class="z2-controls">
+      <label>
+        Referentieworkout
+        <select data-z2-reference>
+          ${references.map((workout) => `
+            <option value="${escapeHtml(workout.id)}"${workout.id === selected.id ? " selected" : ""}>
+              ${escapeHtml(`${formatDate(workout.date)} · ${workout.title} · ${formatDuration(workout.durationMin)}`)}
+            </option>
+          `).join("")}
+        </select>
+      </label>
+      <button type="button" data-z2-open-reference data-workout-id="${escapeHtml(selected.id)}">Workoutdetail openen</button>
+    </div>
+    <section class="workout-detail-section">${renderZ2PeriodProgressDebug(selected)}</section>
+  `;
+}
+
 function renderZ2PeriodProgressDebug(selectedWorkout) {
   const progress = getZ2PeriodProgress(selectedWorkout, state.workouts);
   if (progress.route !== ANALYSIS_ROUTES.Z2_RUN) return "";
@@ -5470,8 +5496,8 @@ function renderZ2PeriodProgressDebug(selectedWorkout) {
   return `
     <div class="workout-detail-section-header">
       <div>
-        <strong>Z2 period progress debug</strong>
-        <span>Volledige Z2-runs binnen duur-range, chronologisch binnen 6 maanden.</span>
+        <strong>Z2-periodevergelijking</strong>
+        <span>${escapeHtml(selectedWorkout.title || "Workout")} · ${formatDate(selectedWorkout.date)} · oudste tegenover nieuwste vergelijkbare Z2-runs</span>
       </div>
     </div>
     <div class="workout-detail-table">
@@ -5480,7 +5506,7 @@ function renderZ2PeriodProgressDebug(selectedWorkout) {
         <strong>${escapeHtml(formatZ2DurationRange(progress.durationComparison))}</strong>
       </div>
       <div class="workout-detail-row">
-        <span>Periode</span>
+        <span>Zoekvenster (inclusief grenzen)</span>
         <strong>${escapeHtml(formatPeriodProgressRange(progress.period))}</strong>
       </div>
       <div class="workout-detail-row">
@@ -6052,8 +6078,8 @@ function renderZ2WorkoutSixMonthComparison(workout, group) {
     <section class="workout-detail-section">
       <div class="workout-detail-section-header">
         <div>
-          <strong>Progressiecheck</strong>
-          <span>${escapeHtml(group.label)} · deze workout versus dezelfde trainingsgroep rond zes maanden geleden.</span>
+          <strong>Historische vergelijking rond zes maanden geleden</strong>
+          <span>${escapeHtml(group.label)} · deze workout versus sessies uit dezelfde trainingsgroep, van ${formatDate(start.toISOString().slice(0, 10))} tot ${formatDate(end.toISOString().slice(0, 10))} (einddatum exclusief). De selectie gebruikt geen duurtolerantie.</span>
         </div>
       </div>
       ${baselineStats.count ? `
@@ -6071,11 +6097,7 @@ function renderZ2WorkoutSixMonthComparison(workout, group) {
           <div class="z2-progress-card">
             <span>${baselineMetricLabel}</span>
             <strong>${metric.baseline}</strong>
-            <small>${baselineStats.count} vergelijkbare sessie(s)</small>
-          </div>
-          <div class="z2-progress-card">
-            <span>Vergelijkingsgroep</span>
-            <strong>${formatDate(start.toISOString().slice(0, 10))} - ${formatDate(end.toISOString().slice(0, 10))}</strong>
+            <small>${baselineStats.count} sessie(s) in het venster</small>
             <small>${metric.helper}</small>
           </div>
         </div>
@@ -11218,6 +11240,7 @@ async function uploadImportedWorkouts(importedCount, importMessages = [], fileSu
 function setView(viewId) {
   els.views.forEach((view) => view.classList.toggle("is-visible", view.id === viewId));
   els.navItems.forEach((item) => item.classList.toggle("is-active", item.dataset.view === viewId));
+  if (viewId === "analysis" && state.analysisTab === "z2") renderZ2Analysis();
 }
 
 function bindEvents() {
@@ -11559,6 +11582,14 @@ function bindEvents() {
   });
 
   els.z2Analysis.addEventListener("change", (event) => {
+    const reference = event.target.closest("[data-z2-reference]");
+    if (reference) {
+      state.selectedWorkoutId = reference.value;
+      renderZ2Analysis();
+      els.z2Analysis.querySelector("[data-z2-reference]")?.focus();
+      return;
+    }
+
     const toggle = event.target.closest("[data-z2-metric-toggle]");
     if (toggle) {
       state.z2VisibleMetrics[toggle.dataset.z2MetricToggle] = toggle.checked;
@@ -11597,7 +11628,7 @@ function bindEvents() {
       return;
     }
 
-    const row = event.target.closest(".z2-row[data-workout-id], .z2-erg-lap-row[data-workout-id]");
+    const row = event.target.closest("[data-z2-open-reference], .z2-row[data-workout-id], .z2-erg-lap-row[data-workout-id]");
     if (row && !event.target.closest("input, select, textarea")) {
       state.selectedWorkoutId = row.dataset.workoutId;
       state.workoutDetailReturnView = "analysis";
