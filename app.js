@@ -852,7 +852,7 @@ function renderSyncSidebar() {
 }
 
 function renderWorkoutList() {
-  const source = sortedWorkouts().map(w => {
+  const source = sortedWorkouts().filter(w => state.sportFilter === "all" || matchesWorkoutSportFilter(w,state.sportFilter)).map(w => {
     const entry = state.logbookEntries.get(String(w.id));
     return entry ? {...w, workoutType:entry.training_type || w.workoutType, notes:[w.notes,entry.note].filter(Boolean).join(" ")} : w;
   });
@@ -863,9 +863,7 @@ function renderWorkoutList() {
     if (types.includes(state.logbookFilters.type)) typeFilter.value = state.logbookFilters.type;
     else state.logbookFilters.type = "";
   }
-  const filtered = filterLogbook(state.sportFilter === "all"
-    ? source
-    : source.filter((workout) => matchesWorkoutSportFilter(workout, state.sportFilter)), state.logbookFilters);
+  const filtered = filterLogbook(source, state.logbookFilters);
   const count = document.querySelector("#logbookCount");
   if (count) count.textContent = filtered.length + " workouts";
   const pageSize = Z2_WORKOUTS_PER_PAGE;
