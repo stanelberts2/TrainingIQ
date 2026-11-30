@@ -39,3 +39,11 @@ jobs:
           psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f tests/v1-db-fixture.sql
           psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/v1_workspace_schema_proposal.sql
           psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f tests/v1-db-ownership.sql
+      - name: Install browser smoke-test runner
+        run: |
+          npm install --no-save --package-lock=false playwright@1.55.1
+          npx playwright install chromium --with-deps
+      - name: Browser smoke tests with mocked cloud and isolated user
+        run: |
+          python3 -m http.server 5173 --bind 127.0.0.1 > /tmp/trainiq-http.log 2>&1 &
+          node tests/v1-browser-smoke.mjs
