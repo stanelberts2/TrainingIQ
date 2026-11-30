@@ -59,6 +59,7 @@ function workout(overrides = {}) {
 
 {
   const intervals = Array.from({ length: 7 }, (_, index) => lap(index + 1, 1000, 360, {
+    avgHr: 145,
     rawPayload: { analysisLapSource: "strava", stravaLapId: `z2-7k-${index + 1}` },
   }));
   const route = getWorkoutAnalysisRoute(workout({
@@ -79,6 +80,7 @@ function workout(overrides = {}) {
 
 {
   const intervals = Array.from({ length: 10 }, (_, index) => lap(index + 1, 1000, 360, {
+    avgHr: 145,
     rawPayload: { analysisLapSource: "strava", stravaLapId: `z2-60-${index + 1}` },
   }));
   const route = getWorkoutAnalysisRoute(workout({
@@ -98,6 +100,7 @@ function workout(overrides = {}) {
 {
   const durations = [420, 318, 390, 355, 440, 330, 370];
   const intervals = durations.map((duration, index) => lap(index + 1, Math.round(duration * 2.8), duration, {
+    avgHr: 145,
     rawPayload: { analysisLapSource: "strava", stravaLapId: `z2-var-${index + 1}` },
   }));
   const route = getWorkoutAnalysisRoute(workout({
@@ -292,4 +295,15 @@ function workout(overrides = {}) {
   assert.equal(route.recovery, 180);
 }
 
+// The approved Z2 heart-rate guard must reject sustained high lap HR until explicitly confirmed.
+{
+  const intervals = Array.from({length: 2}, (_, i) => lap(i+1, 1000, 360, {
+    avgHr: 155, rawPayload: {analysisLapSource:"strava",stravaLapId:"high-"+i}
+  }));
+  const high = workout({title:"Easy run",intervals,rawPayload:{reviewContext:{trainingGoal:"z2"}}});
+  assert.equal(isEligibleZ2Run(high),false);
+  assert.notEqual(getWorkoutAnalysisRoute(high).analysisRoute,ANALYSIS_ROUTES.Z2_RUN);
+  const confirmed=workout({...high,rawPayload:{reviewContext:{trainingGoal:"z2",z2HrConfirmed:true}}});
+  assert.equal(isEligibleZ2Run(confirmed),true);
+}
 console.log("analysisRouting tests passed");
