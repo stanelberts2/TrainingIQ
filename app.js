@@ -838,7 +838,7 @@ function renderIntensityAnalysis() {
   if (!els.intensityAnalysis) return;
 
   if (state.analysisTab === "hyrox") {
-    els.intensityAnalysis.innerHTML = renderHyroxAnalysisPlaceholder();
+    els.intensityAnalysis.innerHTML = renderHyroxAnalysis();
     return;
   }
   if (state.analysisTab === "vo2") {
@@ -856,7 +856,36 @@ function renderIntensityAnalysis() {
   `;
 }
 
-function renderHyroxAnalysisPlaceholder() {
+function hyroxSessionMetrics(workout) {
+  const total = (segments, field) => segments.reduce((sum, segment) => sum + numberOrZero(segment[field]), 0);
+  const segments = workout.segments || [];
+  const runs = segments.filter((segment) => segment.segmentType === "run");
+  const timedRuns = runs.filter((segment) => numberOrZero(segment.durationSeconds) > 0);
+  const measuredRuns = timedRuns.filter((segment) => numberOrZero(segment.distanceMeters) > 0);
+  const stations = segments.filter((segment) => [
+    "ski_erg", "row_erg", "sled_push", "sled_pull", "burpee_broad_jump",
+    "sandbag_lunge", "farmer_carry", "wall_ball",
+  ].includes(segment.segmentType));
+  const timedStations = stations.filter((segment) => numberOrZero(segment.durationSeconds) > 0);
+  const stationTypes = [...new Set(timedStations.map((segment) => segment.segmentType))];
+  const distance = total(measuredRuns, "distanceMeters");
+
+  return {
+    runCount: runs.length,
+    timedRunCount: timedRuns.length,
+    measuredRunCount: measuredRuns.length,
+    runSeconds: total(timedRuns, "durationSeconds"),
+    pace: distance ? total(measuredRuns, "durationSeconds") * 1000 / distance : null,
+    stationCount: stations.length,
+    timedStationCount: timedStations.length,
+    stations: stationTypes.map((type) => ({
+      type,
+      seconds: total(timedStations.filter((segment) => segment.segmentType === type), "durationSeconds"),
+    })),
+  };
+}
+
+function renderHyroxAnalysis() {
   const hyroxWorkouts = sortedWorkouts().filter(isTrueHyroxWorkout);
   return `
     <article class="z2-erg-analysis-panel">
@@ -864,12 +893,7 @@ function renderHyroxAnalysisPlaceholder() {
         <div>
           <span>HYROX analyse</span>
           <strong>${hyroxWorkouts.length} workout(s)</strong>
-          <small>Volgende model: compromised running, stations, races en simulaties los vergelijken.</small>
-        </div>
-        <div>
-          <span>Status</span>
-          <strong>Voorbereid</strong>
-          <small>Nu bewust nog geen valse conclusies.</small>
+          <small>Looptijd, looptempo en stationtijden per sessie.</small>
         </div>
       </div>
       ${hyroxWorkouts.length ? `
@@ -882,15 +906,18 @@ function renderHyroxAnalysisPlaceholder() {
             <b>${hyroxWorkouts.length} sessie(s)</b>
           </summary>
           <div class="z2-lap-list">
-            ${hyroxWorkouts.slice(0, 20).map((workout) => `
+            ${hyroxWorkouts.slice(0, 20).map((workout) => {
+              const metrics = hyroxSessionMetrics(workout);
+              return `
               <button class="z2-row z2-erg-lap-row" type="button" data-workout-id="${escapeHtml(workout.id)}">
                 <strong>${formatDate(workout.date)}</strong>
                 <span>${escapeHtml(workout.title || "Training")}</span>
                 <span>${formatDuration(numberOrZero(workout.durationMin))}</span>
-                <span>${(workout.segments || []).length || "-"} station(s)</span>
-                <span>HR ${validHr(workout.avgHr) || "-"} / ${validHr(workout.maxHr) || "-"}</span>
+                <span>${metrics.timedRunCount}/${metrics.runCount} runs met tijd</span>
+                <span>${metrics.timedStationCount}/${metrics.stationCount} stations met tijd</span>
               </button>
-            `).join("")}
+            `;
+            }).join("")}
           </div>
         </details>
       ` : `<p class="empty-state">Nog geen echte HYROX-workouts gevonden in dit filter.</p>`}
@@ -5264,7 +5291,9 @@ function workoutDetailMetric(label, value, meta) {
 
 function renderWorkoutAnalysisModel(workout) {
   const metrics = analysisMetricsForWorkout(workout);
-  const familyDetail = renderFamilySpecificAnalysis(metrics);
+  const familyDetail = metrics.family === "hyrox"
+    ? renderHyroxSessionMetrics(hyroxSessionMetrics(workout))
+    : renderFamilySpecificAnalysis(metrics);
   const rpeEditor = ["strength", "hyrox"].includes(metrics.family) ? renderWorkoutRpeEditor(workout) : "";
   const qualityDetail = renderAnalysisQualityDetail(metrics.quality);
 
@@ -5314,6 +5343,22 @@ function renderAnalysisQualityDetail(quality) {
       ${messages.map((message) => `<span>${escapeHtml(message)}</span>`).join("")}
       ${blockIssues.slice(0, 4).map((block) => `<span>${escapeHtml(block.name)}: ${escapeHtml(block.status)}${block.missing?.length ? ` (${escapeHtml(block.missing.join(", "))})` : ""}</span>`).join("")}
       ${blockIssues.length > 4 ? `<span>${blockIssues.length - 4} extra blok(ken) met aandachtspunt.</span>` : ""}
+    </div>
+  `;
+}
+
+function renderHyroxSessionMetrics(metrics) {
+  if (!metrics.runCount && !metrics.stationCount) {
+    return '<p class="empty-state">Voeg gelabelde loopblokken en stations toe voor HYROX-analyse.</p>';
+  }
+  const pace = metrics.pace ? formatPacePerKm(metrics.pace) : "onbekend";
+  return `
+    <div class="analysis-model-note">
+      <strong>HYROX-analyse</strong>
+      <span>Looptijd ${metrics.runSeconds ? formatSeconds(metrics.runSeconds) : "onbekend"} · ${metrics.timedRunCount}/${metrics.runCount} runs met tijd</span>
+      <span>Looptempo ${pace} · ${metrics.measuredRunCount}/${metrics.runCount} runs met tijd én afstand</span>
+      <span>${metrics.timedStationCount}/${metrics.stationCount} stations met tijd</span>
+      ${metrics.stations.map(({ type, seconds }) => `<span>${escapeHtml(segmentTypeLabels[type])} · ${formatSeconds(seconds)}</span>`).join("")}
     </div>
   `;
 }
