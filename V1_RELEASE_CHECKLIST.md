@@ -34,3 +34,7 @@ Preserve approved Z2 analysis and Strava synchronization. No new performance mod
 - Mobile service worker registration. Offline login/cloud writes not supported.
 
 Service worker excludes query-bearing navigation to avoid caching authentication callback URLs. Matching requires explicit confirmation, preserving manually linked sessions.
+
+## Backup follow-up
+- Owner-scoped cloud export of workouts, laps, segments, streams, detected intervals and workspace rows; no provider credentials.
+- Additive restore of missing workspace rows only, same account, duplicate conflicts skipped and failures reported. No workout re-import or full database recovery in browser. Use managed database backup/recovery for disaster recovery.

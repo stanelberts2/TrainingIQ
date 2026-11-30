@@ -12,6 +12,7 @@ class Query{
  select(){return this;}
  eq(k,v){this.filters.push(r=>String(r[k])===String(v));return this;}
  is(k,v){this.filters.push(r=>v===null?r[k]==null:r[k]===v);return this;}
+ in(k,v){this.filters.push(r=>v.includes(r[k]));return this;}
  order(k,o={}){this.orders.push([k,o.ascending!==false]);return this;}
  range(a,b){this.bounds=[a,b];return this;}
  limit(n){this.bounds=[0,n-1];return this;}
@@ -104,6 +105,7 @@ try{
  await page.locator("#v1KnowledgeCategory").selectOption("hyrox");
  await page.waitForFunction(()=>document.querySelector("#v1EntryList").textContent.includes("Test onderzoek"));
  const workspaceDownload=page.waitForEvent("download");await page.locator("#v1ExportWorkspace").click();assert.match((await workspaceDownload).suggestedFilename(),/trainingiq-planning-kennis/);
+ await page.getByText("Back-up en herstel",{exact:true}).click();const fullBackup=page.waitForEvent("download");await page.locator("#v1FullBackup").click();assert.match((await fullBackup).suggestedFilename(),/trainingiq-backup/);
  await page.setViewportSize({width:390,height:844});await tab("plans");
  await page.locator(".v1-calendar").waitFor({state:"visible"});
  const calendar=await page.locator(".v1-calendar").boundingBox();assert.ok(calendar&&calendar.width<=390,"Calendar must fit mobile viewport");

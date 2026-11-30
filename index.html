@@ -363,6 +363,12 @@
               <button type="button" data-v1-tab="knowledge">Kennis</button>
             </div>
             <button type="button" class="ghost-button compact-button" id="v1ExportWorkspace">Planning, doelen en kennis exporteren</button>
+            <details class="inline-collapsible">
+              <summary>Back-up en herstel</summary>
+              <p>Download je cloudworkouts, laps, streams, planning, records en kennis. Bewaar dit bestand privé. Herstel voegt alleen ontbrekende planning, doelen, records, kennis en notities toe; workouts worden niet overschreven of teruggezet.</p>
+              <button type="button" class="ghost-button compact-button" id="v1FullBackup">Volledige trainingsexport downloaden</button>
+              <label>Back-up selecteren voor aanvullend herstel<input type="file" id="v1RestoreFile" accept=".json,application/json"></label>
+            </details>
             <p id="v1WorkspaceStatus" role="status"></p>
             <div id="v1WorkspaceContent"></div>
           </article>

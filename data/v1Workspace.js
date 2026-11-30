@@ -1,4 +1,4 @@
-import { localDateKey, daysUntil, plannedComparison, monthGrid, weekMonday, shiftDate, goalProgress, nextWeekCopies, suggestPlanMatches } from "./v1Helpers.js";
+import { localDateKey, daysUntil, plannedComparison, monthGrid, weekMonday, shiftDate, goalProgress, nextWeekCopies, suggestPlanMatches, BACKUP_FORMAT, prepareWorkspaceRestore } from "./v1Helpers.js";
 
 const cfg = {
   plans: {table:"planned_sessions", title:"Training plannen", order:"session_date", fields:[
@@ -69,7 +69,7 @@ export function createV1Workspace({getWorkouts,getUser}) {
     const result=[];
     for(let start=0;;start+=500){
       let query=c.from(table).select("*").eq("user_id",uid).order(order,{ascending});
-      if(order!=="id")query=query.order("id",{ascending:true});
+      if(order!=="id"&&table!=="workout_logbook_entries")query=query.order("id",{ascending:true});
       const {data,error}=await query.range(start,start+499);
       if(error)throw error;
       result.push(...(data||[]));
@@ -132,7 +132,64 @@ export function createV1Workspace({getWorkouts,getUser}) {
       setTimeout(()=>URL.revokeObjectURL(url),1000);status("Export gemaakt.");
     }catch(error){status("Export niet gelukt: "+error.message);}finally{busy=false;}
   }
+  async function exportBackup(){
+    if(busy)return;
+    const owner=getUser()?.id;busy=true;status("Back-up wordt samengesteld…");
+    try{
+      const {c,uid}=await client();
+      const backup={format:BACKUP_FORMAT,ownerId:uid,exportedAt:new Date().toISOString()};
+      for(const [key,def] of Object.entries(cfg))backup[key]=await allRows(c,uid,def.table);
+      backup.logbook=await allRows(c,uid,"workout_logbook_entries","workout_id");
+      backup.workouts=await allRows(c,uid,"workouts");
+      // Child tables do not carry user_id. Scope by verified parent IDs and RLS.
+      const ids=backup.workouts.map(r=>r.id);
+      for(const table of ["workout_laps","workout_segments","activity_streams","detected_intervals"]){
+        backup[table]=[];
+        for(let i=0;i<ids.length;i+=40){
+          const batch=ids.slice(i,i+40);
+          for(let offset=0;;offset+=100){
+            const {data,error}=await c.from(table).select("*").in("workout_id",batch).order("id").range(offset,offset+99);
+            if(error)throw error;
+            backup[table].push(...(data||[]));
+            if((data||[]).length<100)break;
+          }
+        }
+      }
+      if(owner!==getUser()?.id)return;
+      const url=URL.createObjectURL(new Blob([JSON.stringify(backup,null,2)],{type:"application/json"}));
+      const a=document.createElement("a");a.href=url;a.download="trainingiq-backup-"+localDateKey()+".json";a.click();
+      setTimeout(()=>URL.revokeObjectURL(url),1000);status("Back-up gedownload (bevat persoonlijke trainingsgegevens).");
+    }catch(error){status("Back-up mislukt: "+error.message);}finally{busy=false;}
+  }
+  async function restoreBackup(file){
+    if(busy||!file)return;
+    const owner=getUser()?.id;busy=true;
+    let inserted=0,skipped=0,failed=0;
+    try{
+      if(file.size>250*1024*1024)throw Error("Bestand is te groot voor herstel via de browser.");
+      const backup=JSON.parse(await file.text());
+      const {c,uid}=await client();
+      const existing=await allRows(c,uid,"workouts");
+      const prepared=prepareWorkspaceRestore(backup,uid,existing.map(r=>r.id));
+      const total=Object.values(prepared.rows).reduce((n,r)=>n+r.length,0);
+      if(!window.confirm("Ontbrekende planning, doelen, records, kennis en notities herstellen? Maximaal "+total+" items. Bestaande records en workouts blijven ongemoeid."))return;
+      skipped=prepared.skippedNotes;
+      for(const [key,rows] of Object.entries(prepared.rows)){
+        const table=key==="logbook"?"workout_logbook_entries":cfg[key].table;
+        for(const row of rows){
+          if(owner!==getUser()?.id)throw Error("Account gewijzigd; herstel gestopt.");
+          const {error}=await c.from(table).insert(row);
+          if(error){if(error.code==="23505")skipped++;else failed++;}else inserted++;
+        }
+      }
+      await refresh();
+      status("Herstel: "+inserted+" toegevoegd, "+skipped+" overgeslagen, "+failed+" mislukt. Workouts niet gewijzigd.");
+    }catch(error){status("Herstel gestopt: "+error.message+" ("+inserted+" toegevoegd, "+skipped+" overgeslagen, "+failed+" mislukt).");}
+    finally{busy=false;}
+  }
   function bind(){
+    document.querySelector("#v1FullBackup")?.addEventListener("click",exportBackup);
+    document.querySelector("#v1RestoreFile")?.addEventListener("change",e=>{const file=e.target.files?.[0];e.target.value="";restoreBackup(file);});
     document.querySelector("#v1ExportWorkspace")?.addEventListener("click",exportWorkspace);
     document.querySelector("#v1Tabs")?.addEventListener("click",e=>{const b=e.target.closest("[data-v1-tab]");if(b&&!busy){tab=b.dataset.v1Tab;refresh();}});
     root()?.addEventListener("submit",async e=>{if(e.target.id!=="v1EntryForm")return;e.preventDefault();try{await save(e.target);}catch(error){status("Niet opgeslagen: "+error.message);}});
