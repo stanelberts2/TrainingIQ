@@ -1,5 +1,8 @@
 import { getPreferredAnalysisLaps } from "./analysisLaps.js";
 
+export const Z2_RUN_HR_MAX = 150;
+const SUSTAINED_HIGH_HR_SECONDS = 10 * 60;
+
 const FAMILY_VALUES = new Set(["z2", "threshold", "vo2", "vo2max", "hyrox", "race", "strength", "recovery", "general", "excluded"]);
 
 export function classifyWorkout(workout = {}) {
@@ -46,7 +49,7 @@ export function classifyWorkout(workout = {}) {
   if (family === "vo2max") family = "vo2";
 
   if (family === "z2" && subtype === "run") {
-    applyZ2RunEligibilityRules({ workout, evidence, dataQuality, reasons });
+    applyZ2RunEligibilityRules({ workout, evidence, dataQuality, reasons, analysisLaps });
     return result({
       family,
       subtype,
@@ -74,7 +77,7 @@ export function classifyWorkout(workout = {}) {
 export function hasZ2WorkoutTitle(workout, sport) {
   const title = normalizedText(workout?.title);
   const zone2 = /\b(?:z2|zone[\s_-]*2)\b/.test(title);
-  if (sport === "running") return zone2 || /\beasy[\s_-]+(?:long[\s_-]+)?run\b/.test(title);
+  if (sport === "running") return zone2 || /\b(?:easy[\s_-]+run|(?:easy[\s_-]+)?long[\s_-]*run)\b/.test(title);
   if (sport === "cycling") return zone2 || /\beasy[\s_-]+bike(?:erg)?\b/.test(title);
   return false;
 }
@@ -105,6 +108,7 @@ export function formatClassificationReason(reason) {
     not_full_z2_session: "Niet duidelijk als volledige Z2-sessie gelabeld.",
     missing_z2_title: "Titel bevat geen Z2, Zone 2 of Easy run.",
     missing_hr: "Hartslag ontbreekt.",
+    z2_hr_review: "Gemiddelde hartslag boven 150 bpm of minstens 10 minuten aan opeenvolgende laps boven 150 bpm. Bevestig de training in Datacheck.",
     missing_duration: "Duur ontbreekt.",
     manual_exclusion: "Handmatig uitgesloten.",
     override_conflict: "Handmatige override botst met duidelijke workout-inhoud.",
@@ -112,7 +116,7 @@ export function formatClassificationReason(reason) {
   }[reason] || reason;
 }
 
-function applyZ2RunEligibilityRules({ workout, evidence, dataQuality, reasons }) {
+function applyZ2RunEligibilityRules({ workout, evidence, dataQuality, reasons, analysisLaps }) {
   if (workout.sport !== "running") reasons.push("wrong_sport");
   if (evidence.threshold) reasons.push("threshold_detected");
   if (evidence.vo2) reasons.push("vo2_detected");
@@ -124,6 +128,23 @@ function applyZ2RunEligibilityRules({ workout, evidence, dataQuality, reasons })
   if (!hasZ2WorkoutTitle(workout, "running")) reasons.push("missing_z2_title");
   if (!dataQuality.hasDuration) reasons.push("missing_duration");
   if (!dataQuality.hasHr) reasons.push("missing_hr");
+  if (workout.rawPayload?.reviewContext?.z2HrConfirmed !== true && needsZ2HeartRateReview(workout, analysisLaps)) {
+    reasons.push("z2_hr_review");
+  }
+}
+
+function needsZ2HeartRateReview(workout, laps) {
+  if (validHr(workout.avgHr) > Z2_RUN_HR_MAX) return true;
+
+  let highHeartRateSeconds = 0;
+  for (const lap of laps) {
+    const duration = numberOrZero(lap.durationSeconds);
+    highHeartRateSeconds = duration > 0 && validHr(lap.avgHr) > Z2_RUN_HR_MAX
+      ? highHeartRateSeconds + duration
+      : 0;
+    if (highHeartRateSeconds >= SUSTAINED_HIGH_HR_SECONDS) return true;
+  }
+  return false;
 }
 
 function inferredFamily(evidence, override) {
