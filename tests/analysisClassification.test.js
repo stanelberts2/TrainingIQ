@@ -107,4 +107,21 @@ function reasons(result) {
   assert.equal(isEligibleZ2Bike(workout({ sport: "cycling", title: "Z2 Bike intervals" })), false);
 }
 
+{
+  for (const title of ["Long run", "LONGRUN", "Easy longrun", "Easy-long-run", "Z2 run"]) {
+    assert.equal(isEligibleZ2Run(workout({ title, workoutType: "run", avgHr: 139 })), true);
+  }
+  const highHr = workout({ title: "Easy run", avgHr: 156 });
+  assert.ok(reasons(classifyWorkout(highHr)).has("z2_hr_review"));
+  assert.equal(isEligibleZ2Run(highHr), false);
+  const confirmation = { reviewContext: { z2HrConfirmed: true } };
+  assert.equal(isEligibleZ2Run(workout({ ...highHr, rawPayload: confirmation })), true);
+  assert.equal(isEligibleZ2Run(workout({ title: "Z2 VO2 max intervallen", rawPayload: confirmation })), false);
+
+  const highLap = { durationSeconds: 330, distanceMeters: 1000, avgHr: 158 };
+  const coolLap = { durationSeconds: 330, distanceMeters: 1000, avgHr: 145 };
+  assert.equal(isEligibleZ2Run(workout({ intervals: [{ ...highLap, intervalIndex: 1 }, { ...coolLap, intervalIndex: 2 }, { ...highLap, intervalIndex: 3 }] })), true);
+  assert.ok(reasons(classifyWorkout(workout({ intervals: [{ ...highLap, intervalIndex: 1 }, { ...highLap, intervalIndex: 2 }] }))).has("z2_hr_review"));
+}
+
 console.log("analysisClassification tests passed");
