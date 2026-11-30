@@ -11,6 +11,7 @@ class Query{
  constructor(table){this.table=table;this.filters=[];this.op="read";this.orders=[];}
  select(){return this;}
  eq(k,v){this.filters.push(r=>String(r[k])===String(v));return this;}
+ is(k,v){this.filters.push(r=>v===null?r[k]==null:r[k]===v);return this;}
  order(k,o={}){this.orders.push([k,o.ascending!==false]);return this;}
  range(a,b){this.bounds=[a,b];return this;}
  limit(n){this.bounds=[0,n-1];return this;}
@@ -89,6 +90,9 @@ try{
  await page.locator("[data-v1-copy-week]").click();
  await page.waitForFunction(()=>document.querySelector("#v1WorkspaceStatus").textContent==="Trainingsweek gekopieerd.");
  await page.waitForFunction(()=>document.querySelector("#v1EntryList").textContent.includes("Nog niet gekoppeld"));
+ await fill("title","Candidate easy run");await fill("session_date","2026-11-30");await select("sport","running");await fill("duration_min","40");await saved();
+ // The fixture workout is already linked to the original plan; it must not be suggested again.
+ assert.equal(await page.locator("[data-v1-match]").count(),0);
  await tab("goals");await fill("title","Test race");await fill("metric_name","Tijd");await fill("target_value","57");await fill("target_unit","min");await fill("baseline_value","62");await fill("current_value","59.5");await fill("due_date","2027-01-26");await saved();
  await page.waitForFunction(()=>document.querySelector("#v1EntryList").textContent.includes("Voortgang 50%"));
  await tab("records");await fill("metric_name","5 km");await fill("metric_value","20");await fill("metric_unit","min");await saved();

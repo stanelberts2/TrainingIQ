@@ -32,3 +32,5 @@ Preserve approved Z2 analysis and Strava synchronization. No new performance mod
 - Conservative automatic completion suggestions (same day, sport, target and one-to-one uniqueness); confirm before writing.
 - Paginated cloud loading avoids the default row ceiling.
 - Mobile service worker registration. Offline login/cloud writes not supported.
+
+Service worker excludes query-bearing navigation to avoid caching authentication callback URLs. Matching requires explicit confirmation, preserving manually linked sessions.

@@ -65,7 +65,7 @@ function setup(fetchImpl) {
 test("online requests refresh cached app assets", async () => {
   const env = setup(async () => response("fresh"));
   const url = SCOPE + "app.js";
-  await (await env.caches.open("trainiq-v74")).put(url, response("stale"));
+  await (await env.caches.open("trainiq-v75")).put(url, response("stale"));
   const event = env.dispatch("fetch", { method: "GET", url, mode: "cors" });
   assert.equal((await event.responsePromise).marker, "fresh");
   await event.done();
@@ -75,26 +75,26 @@ test("online requests refresh cached app assets", async () => {
 test("offline requests fall back to cached assets", async () => {
   const env = setup(async () => { throw new Error("offline"); });
   const url = SCOPE + "app.js";
-  await (await env.caches.open("trainiq-v74")).put(url, response("cached"));
+  await (await env.caches.open("trainiq-v75")).put(url, response("cached"));
   const event = env.dispatch("fetch", { method: "GET", url, mode: "cors" });
   assert.equal((await event.responsePromise).marker, "cached");
 });
 
 test("offline navigation falls back to cached app shell", async () => {
   const env = setup(async () => { throw new Error("offline"); });
-  await (await env.caches.open("trainiq-v74")).put("./index.html", response("shell"));
+  await (await env.caches.open("trainiq-v75")).put("./index.html", response("shell"));
   const event = env.dispatch("fetch", { method: "GET", url: SCOPE + "another-path", mode: "navigate" });
   assert.equal((await event.responsePromise).marker, "shell");
 });
 
 test("activation deletes only older TrainingIQ caches", async () => {
   const env = setup(async () => response("ok"));
-  await env.caches.open("trainiq-v73");
   await env.caches.open("trainiq-v74");
+  await env.caches.open("trainiq-v75");
   await env.caches.open("another-app-v1");
   const event = env.dispatch("activate");
   await event.done();
-  assert.deepEqual(await env.caches.keys(), ["trainiq-v74", "another-app-v1"]);
+  assert.deepEqual(await env.caches.keys(), ["trainiq-v75", "another-app-v1"]);
 });
 
 test("requests outside the TrainingIQ scope are not intercepted", () => {
@@ -111,3 +111,5 @@ test("failed HTTP responses do not replace cached assets", async () => {
   await event.done();
   assert.equal(await env.caches.match(url), undefined);
 });
+
+test("authentication callback query is not intercepted",()=>{const env=setup(async()=>response("ok"));const event=env.dispatch("fetch",{method:"GET",url:SCOPE+"?code=private",mode:"navigate"});assert.equal(event.responsePromise,undefined);});
