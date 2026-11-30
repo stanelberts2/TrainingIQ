@@ -2,6 +2,7 @@ import { numberOrZero, sportLabels } from "./data/workoutModel.js";
 import {
   classifyWorkout,
   formatClassificationReason,
+  isEligibleZ2Bike,
   isEligibleZ2Run,
 } from "./data/analysisClassification.js";
 import {
@@ -2148,7 +2149,8 @@ function getZ2Groups() {
     {
       key: "bike",
       label: "Z2 BikeErg",
-      workouts: z2Workouts.filter((workout) => z2Subtype(workout) === "bike" || hasErgComponent(workout, "bike_erg")),
+      workouts: sortedWorkouts().filter((workout) => isEligibleZ2Bike(workout)
+        && (z2Subtype(workout) === "bike" || hasErgComponent(workout, "bike_erg"))),
     },
     {
       key: "ski_erg",
@@ -2776,7 +2778,8 @@ function getZ2MatchedWorkouts(target, workouts, groupKey, options = {}) {
 }
 
 function z2HardFiltersPass(target, candidate, groupKey) {
-  if (!isZ2Workout(target) || !isZ2Workout(candidate)) return false;
+  const eligible = groupKey === "run" ? isEligibleZ2Run : groupKey === "bike" ? isEligibleZ2Bike : isZ2Workout;
+  if (!eligible(target) || !eligible(candidate)) return false;
   if (isErgComponentGroup(groupKey)) {
     if (!hasErgComponent(target, groupKey) || !hasErgComponent(candidate, groupKey)) return false;
   } else if (groupKey === "bike") {
@@ -6050,7 +6053,7 @@ function formatTemperature(value) {
 
 function renderWorkoutLongTermComparison(workout, z2Group, family) {
   if (z2Group) return renderZ2WorkoutSixMonthComparison(workout, z2Group);
-  const easyRunGroup = getWorkoutDetailEasyRunGroup(workout, family);
+  const easyRunGroup = getWorkoutDetailEasyRunGroup(workout);
   if (easyRunGroup) return renderZ2WorkoutSixMonthComparison(workout, easyRunGroup);
   if (family === "vo2max") return renderIntensityWorkoutSixMonthComparison(workout, "vo2");
   if (family === "threshold") return renderIntensityWorkoutSixMonthComparison(workout, "threshold");
@@ -6058,26 +6061,12 @@ function renderWorkoutLongTermComparison(workout, z2Group, family) {
 }
 
 function getWorkoutDetailEasyRunGroup(workout, family) {
-  if (!isComparableEasyRunWorkout(workout, family)) return null;
+  if (!isEligibleZ2Run(workout)) return null;
   return {
     key: "run",
     label: "Rustige hardloopruns",
-    workouts: sortedWorkouts().filter((candidate) => isComparableEasyRunWorkout(candidate, workoutAnalysisFamily(candidate))),
+    workouts: sortedWorkouts().filter(isEligibleZ2Run),
   };
-}
-
-function isComparableEasyRunWorkout(workout, family = workoutAnalysisFamily(workout)) {
-  if (!workout || workout.sport !== "running") return false;
-  if (vo2ProfileForWorkout(workout) || thresholdProfileForWorkout(workout) || isTrueHyroxWorkout(workout)) return false;
-  if (["z2", "recovery"].includes(family)) return true;
-
-  const haystack = [
-    workout.title,
-    workout.workoutType,
-    workout.rawPayload?.reviewContext?.trainingGoal,
-    workout.rawPayload?.reviewContext?.bulkCategory,
-  ].join(" ").toLowerCase();
-  return /(easy|z2|zone 2|recovery|herstel|shakeout)/.test(haystack);
 }
 
 function comparisonWindowSixMonthsBefore(dateValue) {
@@ -10261,6 +10250,10 @@ function isCoachStrictZ2Workout(workout, groupKey = "run") {
     return false;
   }
 
+  if (groupKey === "run") return isEligibleZ2Run(workout) && isCoachStrictZ2Run(workout);
+  if (groupKey === "bike") return isEligibleZ2Bike(workout)
+    && (z2Subtype(workout) === "bike" || hasCoachZ2Component(workout, "bike_erg"));
+
   const explicitZ2 = override === "z2"
     || goal === "z2"
     || goal === "recovery"
@@ -10270,8 +10263,6 @@ function isCoachStrictZ2Workout(workout, groupKey = "run") {
     || /(zone 2|z2|easy|recovery|herstel|shakeout)/.test(haystack);
   if (!explicitZ2) return false;
 
-  if (groupKey === "run") return isCoachStrictZ2Run(workout);
-  if (groupKey === "bike") return z2Subtype(workout) === "bike" || hasCoachZ2Component(workout, "bike_erg");
   if (groupKey === "ski_erg") return hasCoachZ2Component(workout, "ski_erg");
   if (groupKey === "row_erg") return hasCoachZ2Component(workout, "row_erg");
   return true;
