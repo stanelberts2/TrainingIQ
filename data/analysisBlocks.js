@@ -18,7 +18,8 @@ export function getAnalysisBlocks(workout = {}, route = null) {
     };
   }
 
-  if (effectiveRoute.family === "threshold" && effectiveRoute.subtype === "run") {
+  if (effectiveRoute.family === "threshold" && effectiveRoute.subtype === "run"
+    && effectiveRoute.structure !== "distance_repeats") {
     const thresholdBlocks = detectThresholdEffortBlocksFromLaps(roleSelection.laps);
     return {
       route: effectiveRoute,

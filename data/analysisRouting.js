@@ -156,11 +156,6 @@ export function detectIntervalStructure(laps = [], workout = {}) {
     : null;
   if (overUnderStructure) return overUnderStructure;
 
-  const thresholdEffortStructure = context.explicitThreshold
-    ? thresholdStructureFromEffortBlocks(detectThresholdEffortBlocksFromLaps(allCandidates))
-    : null;
-  if (thresholdEffortStructure) return thresholdEffortStructure;
-
   const expectedReps = expectedRepsFromTitle(workout.title);
   const distancePattern = chooseBestDistancePattern([
     normalizeDistancePattern(dominantDistancePattern(workCandidates), expectedReps, allCandidates),
@@ -169,6 +164,19 @@ export function detectIntervalStructure(laps = [], workout = {}) {
   const timePattern = dominantDurationPattern(workCandidates)
     || alternatingDurationPattern(allCandidates);
   const timeBoutPattern = continuousTimeBoutPattern(allCandidates);
+
+  // Unambiguous standalone distance reps already identify the work independently of pace.
+  const timedRepeatTitle = /\b\d+\s*[x×]\s*\d+\s*(?:min|sec)\b/i.test(workout.title || "");
+  if (context.explicitThreshold && !timedRepeatTitle && distancePattern?.bucket <= 1200
+    && isReliableDistancePattern(distancePattern, timePattern)
+    && !shouldPreferTimeBouts(timeBoutPattern, distancePattern)) {
+    return buildStructure("distance_repeats", distancePattern, laps);
+  }
+
+  const thresholdEffortStructure = context.explicitThreshold
+    ? thresholdStructureFromEffortBlocks(detectThresholdEffortBlocksFromLaps(allCandidates))
+    : null;
+  if (thresholdEffortStructure) return thresholdEffortStructure;
 
   if (shouldPreferTimeBouts(timeBoutPattern, distancePattern)) {
     return buildStructure("time_repeats", timeBoutPattern, laps);

@@ -33,7 +33,7 @@ export function getAnalysisLapRoles(workout = {}, route = null) {
     .filter(({ lap }) => isWorkCandidateForRoute(lap, effectiveRoute))
     .map(({ index }) => index);
   const workIndexes = selectPatternWorkIndexes(sourceLaps, candidateIndexes, effectiveRoute);
-  const assigned = assignSequentialRoles(sourceLaps, workIndexes);
+  const assigned = assignSequentialRoles(sourceLaps, workIndexes, effectiveRoute);
 
   return roleResult({
     selection,
@@ -114,7 +114,7 @@ function scoreWorkWindow(laps, indexes, route) {
   return (recoveryLinks * 10) + rhythmScore;
 }
 
-function assignSequentialRoles(laps, workIndexes) {
+function assignSequentialRoles(laps, workIndexes, route) {
   const workSet = new Set(workIndexes);
   const firstWork = workIndexes[0];
   const lastWork = workIndexes[workIndexes.length - 1];
@@ -126,7 +126,12 @@ function assignSequentialRoles(laps, workIndexes) {
   return laps.map((lap, index) => {
     if (workSet.has(index)) return withRole(lap, "work", "matches_repeat_pattern");
     if (index < firstWork) return withRole(lap, "warmup", "before_first_work");
-    if (index > lastWork) return withRole(lap, "cooldown", "after_last_work");
+    if (index > lastWork) {
+      if (index === lastWork + 1 && index < laps.length - 1 && isLikelyRecoveryLap(lap, route)) {
+        return withRole(lap, "recovery", "recovery_before_cooldown");
+      }
+      return withRole(lap, "cooldown", "after_last_work");
+    }
     return withRole(lap, "recovery", "between_work_repeats");
   });
 }

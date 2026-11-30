@@ -58,6 +58,8 @@ export function classifyWorkout(workout = {}) {
     });
   }
 
+  if (evidence.threshold) reasons.push("threshold_detected");
+  if (evidence.vo2) reasons.push("vo2_detected");
   return result({
     family,
     subtype,

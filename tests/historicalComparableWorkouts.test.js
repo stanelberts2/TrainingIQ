@@ -92,7 +92,8 @@ function thresholdTime(id, date, reps, duration, distance) {
   const result = getHistoricalComparableWorkouts(selected, [
     selected,
     vo2Distance("similar-20x400", "2026-03-10", 20, 400, 92),
-    vo2Distance("exact-18x400", "2026-02-01", 18, 400, 92),
+    vo2Distance("exact-18x400", "2026-02-18", 18, 400, 92),
+    vo2Distance("one-day-outside-lookback", "2026-02-17", 18, 400, 92),
     vo2Distance("too-old-18x400", "2025-01-01", 18, 400, 92),
     vo2Distance("future-18x400", "2026-08-25", 18, 400, 92),
   ]);
