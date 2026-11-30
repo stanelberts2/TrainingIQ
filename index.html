@@ -7,16 +7,16 @@
       name="description"
       content="TrainIQ is een persoonlijk trainingsdashboard voor workouts, zones en progressie."
     />
-    <meta name="theme-color" content="#f6f7f8" />
+    <meta name="theme-color" content="#090A0B" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="TrainIQ" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <title>TrainIQ</title>
     <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="icon" href="./icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="./icon.svg" />
-    <link rel="stylesheet" href="./styles.css?v=coach-chat-v1" />
+    <link rel="stylesheet" href="./styles.css?v=pages-release-v1" />
   </head>
   <body>
     <section class="auth-screen" id="authScreen" aria-label="Inloggen bij TrainIQ">
@@ -29,9 +29,9 @@
           </span>
         </a>
         <div>
-          <p class="eyebrow">Prive toegang</p>
-          <h1>Log in om je trainingsdata te bekijken.</h1>
-          <p class="auth-copy">Log in met e-mail en wachtwoord. Je browser kan dit wachtwoord bewaren voor Face ID of iCloud Sleutelhanger.</p>
+          <p class="eyebrow">TrainIQ account</p>
+          <h1>Welkom terug.</h1>
+          <p class="auth-copy">Log in met je e-mail en wachtwoord om je persoonlijke trainingsdata te openen.</p>
         </div>
 
         <form class="auth-form" id="authForm">
@@ -47,9 +47,8 @@
         </form>
 
         <div class="auth-actions">
-          <button class="ghost-button full-width" id="authSignUpButton" type="button">Account aanmaken</button>
           <button class="ghost-button full-width" id="authForgotPasswordButton" type="button">Wachtwoord vergeten</button>
-          <button class="ghost-button full-width" id="authFaceIdButton" type="button">Face ID / opgeslagen wachtwoord</button>
+          <button class="ghost-button full-width" id="authFaceIdButton" type="button">Face ID of opgeslagen wachtwoord</button>
         </div>
 
         <div class="auth-reset-panel" id="authResetPanel" hidden>
@@ -81,6 +80,7 @@
           <button class="nav-item" type="button" data-view="analysis">Analyse</button>
           <button class="nav-item" type="button" data-view="quality">Datacheck</button>
           <button class="nav-item" type="button" data-view="data">Data</button>
+          <button class="nav-item" type="button" data-view="profile">Profiel</button>
         </nav>
 
         <section class="sync-card" aria-label="Data status">
@@ -103,24 +103,24 @@
         <section class="view is-visible" id="dashboard" aria-label="Dashboard">
           <div class="metrics-grid">
             <article class="metric-card">
-              <span>Trainingen</span>
+              <span>Deze week</span>
               <strong id="totalWorkouts">0</strong>
               <small id="totalWorkoutsMeta">Nog geen data</small>
             </article>
             <article class="metric-card">
-              <span>Totale duur</span>
+              <span>Weekduur</span>
               <strong id="totalDuration">0u</strong>
-              <small>Alle sporten samen</small>
+              <small>Maandag t/m zondag</small>
             </article>
             <article class="metric-card">
-              <span>Gem. load</span>
+              <span>Weekload</span>
               <strong id="avgLoad">0</strong>
-              <small>Trainingsbelasting per sessie</small>
+              <small>Geschatte belasting</small>
             </article>
             <article class="metric-card">
-              <span>Focus</span>
+              <span>Consistentie</span>
               <strong id="focusSport">-</strong>
-              <small id="focusSportMeta">Meest getrainde sport</small>
+              <small id="focusSportMeta">Weekplan</small>
             </article>
           </div>
 
@@ -138,11 +138,21 @@
             <article class="panel dashboard-wide-panel">
               <div class="panel-header">
                 <div>
-                  <p class="panel-label">Sportverdeling</p>
-                  <h2>Waar je tijd naartoe gaat</h2>
+                  <p class="panel-label">Weekplan</p>
+                  <h2>Consistentie richting HYROX</h2>
                 </div>
               </div>
-              <div id="sportDistribution" class="bar-list"></div>
+              <div id="weeklyPlan" class="dashboard-plan"></div>
+            </article>
+
+            <article class="panel">
+              <div class="panel-header">
+                <div>
+                  <p class="panel-label">Raceblok</p>
+                  <h2>Fase en countdown</h2>
+                </div>
+              </div>
+              <div id="racePhase" class="race-phase-card"></div>
             </article>
 
             <article class="panel">
@@ -456,6 +466,16 @@
           <article class="panel">
             <div class="panel-header">
               <div>
+                <p class="panel-label">Z2 Run classifier</p>
+                <h2>Waarom runs wel of niet meetellen</h2>
+              </div>
+            </div>
+            <div id="z2RunClassificationCheck" class="z2-gap-list"></div>
+          </article>
+
+          <article class="panel">
+            <div class="panel-header">
+              <div>
                 <p class="panel-label">VO2max check</p>
                 <h2>Norwegian 4x4 en VO2max blokken</h2>
               </div>
@@ -589,6 +609,48 @@
             </article>
           </div>
         </section>
+
+        <section class="view" id="profile" aria-label="Profiel">
+          <div class="content-grid">
+            <article class="panel profile-panel">
+              <div class="panel-header">
+                <div>
+                  <p class="panel-label">Profiel</p>
+                  <h2>Account</h2>
+                </div>
+                <span class="status-pill" id="profileStatusBadge">Status laden</span>
+              </div>
+              <div id="profileSummary" class="profile-summary"></div>
+              <div class="button-row">
+                <button class="primary-button" id="profileSyncButton" type="button">Cloud workouts ophalen</button>
+                <button class="ghost-button" id="profileSignOutButton" type="button">Uitloggen</button>
+              </div>
+            </article>
+
+            <article class="panel">
+              <div class="panel-header">
+                <div>
+                  <p class="panel-label">Toegang</p>
+                  <h2>Login instellingen</h2>
+                </div>
+              </div>
+              <div class="detail-list">
+                <div class="detail-row">
+                  <strong>Inloggen</strong>
+                  <span>E-mail en wachtwoord</span>
+                </div>
+                <div class="detail-row">
+                  <strong>Face ID</strong>
+                  <span>Via opgeslagen wachtwoord of iCloud Sleutelhanger</span>
+                </div>
+                <div class="detail-row">
+                  <strong>Wachtwoord vergeten</strong>
+                  <span>Beschikbaar op het login-scherm</span>
+                </div>
+              </div>
+            </article>
+          </div>
+        </section>
       </main>
     </div>
 
@@ -614,6 +676,6 @@
       </form>
     </aside>
 
-    <script type="module" src="./app.js?v=coach-chat-v1"></script>
+    <script type="module" src="./app.js?v=pages-release-v1"></script>
   </body>
 </html>

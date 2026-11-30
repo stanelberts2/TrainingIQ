@@ -1,17 +1,26 @@
 :root {
-  color-scheme: light;
-  --bg: #f6f7f8;
-  --surface: #ffffff;
-  --surface-2: #eef1f4;
-  --ink: #11161c;
-  --muted: #66717d;
-  --line: #dde3ea;
-  --green: #1e9f75;
-  --blue: #2f65d8;
-  --rose: #d85668;
-  --yellow: #c88a1d;
-  --shadow: 0 18px 45px rgba(23, 34, 45, 0.08);
-  --radius: 8px;
+  color-scheme: dark;
+  --bg: #090a0b;
+  --bg-elevated: #0d0f12;
+  --surface: #121417;
+  --surface-2: #181b20;
+  --surface-3: #1f2329;
+  --ink: #f4f6ee;
+  --muted: #9aa3ad;
+  --muted-2: #68727d;
+  --line: rgba(255, 255, 255, 0.11);
+  --line-strong: rgba(199, 243, 106, 0.36);
+  --accent: #c7f36a;
+  --accent-2: #8be85f;
+  --green: #7ee787;
+  --blue: #5cc8ff;
+  --rose: #ff6b81;
+  --yellow: #f5b84b;
+  --shadow: 0 24px 70px rgba(0, 0, 0, 0.34);
+  --radius: 14px;
+  --radius-sm: 10px;
+  --radius-lg: 18px;
+  --focus-ring: 0 0 0 3px rgba(199, 243, 106, 0.22);
 }
 
 * {
@@ -22,10 +31,13 @@ body {
   margin: 0;
   min-width: 320px;
   min-height: 100vh;
-  background: var(--bg);
+  background:
+    radial-gradient(circle at 16% -8%, rgba(199, 243, 106, 0.08), transparent 28%),
+    linear-gradient(180deg, #0b0d0f 0%, var(--bg) 42%, #070809 100%);
   color: var(--ink);
   font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   letter-spacing: 0;
+  font-variant-numeric: tabular-nums;
 }
 
 html {
@@ -478,6 +490,101 @@ label {
 .dashboard-load {
   display: grid;
   gap: 12px;
+}
+
+.dashboard-latest-recap {
+  display: grid;
+  gap: 4px;
+  margin-bottom: 12px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-2);
+}
+
+.dashboard-latest-recap strong {
+  color: var(--ink);
+  font-size: 1.35rem;
+}
+
+.dashboard-latest-recap span {
+  color: var(--muted);
+  font-weight: 800;
+}
+
+.dashboard-plan {
+  display: grid;
+  gap: 12px;
+}
+
+.week-target-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.week-target-card {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-2);
+}
+
+.week-target-card > div:first-child {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.week-target-card span,
+.week-target-card small,
+.race-phase-card span,
+.race-phase-card small {
+  color: var(--muted);
+  font-weight: 850;
+}
+
+.week-target-card strong,
+.race-phase-card strong {
+  color: var(--ink);
+  font-size: 1.35rem;
+}
+
+.week-target-track {
+  height: 10px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgba(104, 115, 130, 0.22);
+}
+
+.week-target-track span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--accent), #4bffcf);
+}
+
+.week-target-card.is-complete {
+  border-color: rgba(199, 243, 106, 0.35);
+  background: rgba(199, 243, 106, 0.08);
+}
+
+.race-phase-card {
+  display: grid;
+  gap: 10px;
+}
+
+.race-phase-card > div {
+  display: grid;
+  gap: 5px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-2);
 }
 
 .dashboard-load-grid {
@@ -3001,5 +3108,751 @@ textarea {
   .coach-table-row,
   .coach-table-row.is-5 {
     grid-template-columns: 1fr;
+  }
+}
+
+/* Performance dark system -------------------------------------------------- */
+body::selection {
+  background: rgba(199, 243, 106, 0.28);
+  color: var(--ink);
+}
+
+button,
+input,
+select,
+textarea {
+  transition: border-color 150ms ease, background 150ms ease, color 150ms ease, box-shadow 150ms ease, transform 150ms ease;
+}
+
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+summary:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+  border-color: var(--accent) !important;
+}
+
+input,
+select,
+textarea {
+  border: 1px solid var(--line);
+  background: #0e1114;
+  color: var(--ink);
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: var(--muted-2);
+}
+
+select {
+  color-scheme: dark;
+}
+
+.app-shell {
+  background: transparent;
+}
+
+.auth-screen {
+  background:
+    radial-gradient(circle at 20% 12%, rgba(199, 243, 106, 0.13), transparent 24%),
+    radial-gradient(circle at 78% 18%, rgba(92, 200, 255, 0.08), transparent 28%),
+    linear-gradient(180deg, #0d0f11 0%, #070809 100%);
+}
+
+.auth-card,
+.panel,
+.metric-card,
+.sync-card,
+.coach-panel {
+  border-color: var(--line);
+  background: linear-gradient(180deg, rgba(29, 32, 37, 0.96), rgba(18, 20, 23, 0.98));
+  box-shadow: var(--shadow);
+}
+
+.auth-card {
+  border-radius: var(--radius-lg);
+  width: min(100%, 430px);
+  gap: 24px;
+  padding: 30px;
+}
+
+.auth-card h1 {
+  max-width: 11ch;
+  font-size: clamp(2.35rem, 6vw, 3.9rem);
+  letter-spacing: 0;
+}
+
+.auth-brand {
+  justify-self: center;
+  text-align: left;
+}
+
+.auth-card > div:nth-of-type(1) {
+  text-align: center;
+}
+
+.auth-card > div:nth-of-type(1) .eyebrow {
+  color: var(--accent);
+}
+
+.auth-card > div:nth-of-type(1) h1 {
+  max-width: none;
+}
+
+.auth-copy {
+  color: var(--muted);
+  max-width: 30rem;
+  margin-inline: auto;
+  line-height: 1.45;
+}
+
+.auth-form label {
+  color: var(--ink);
+  font-weight: 850;
+}
+
+.auth-form input {
+  min-height: 50px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.auth-form .primary-button {
+  min-height: 52px;
+  margin-top: 4px;
+}
+
+.auth-actions {
+  gap: 10px;
+}
+
+.auth-actions .ghost-button {
+  min-height: 46px;
+}
+
+#authForgotPasswordButton {
+  border-color: transparent;
+  background: transparent;
+  color: var(--accent);
+}
+
+#authForgotPasswordButton:hover {
+  background: rgba(199, 243, 106, 0.08);
+}
+
+.profile-panel {
+  gap: 18px;
+}
+
+.profile-summary {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+
+.profile-avatar {
+  width: 74px;
+  height: 74px;
+  display: grid;
+  place-items: center;
+  border: 1px solid rgba(199, 243, 106, 0.34);
+  border-radius: 22px;
+  background:
+    radial-gradient(circle at 35% 25%, rgba(255, 255, 255, 0.3), transparent 24%),
+    linear-gradient(135deg, var(--accent), #4b74ff);
+  color: #090a0b;
+  font-size: 2rem;
+  font-weight: 950;
+  box-shadow: 0 16px 40px rgba(199, 243, 106, 0.14);
+}
+
+.profile-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.profile-kpi-grid div {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: rgba(255, 255, 255, 0.035);
+}
+
+.profile-kpi-grid span {
+  color: var(--muted);
+  text-transform: uppercase;
+  font-size: 0.72rem;
+  font-weight: 850;
+  letter-spacing: 0.04em;
+}
+
+.profile-kpi-grid strong {
+  overflow: hidden;
+  color: var(--ink);
+  font-size: 1.05rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.profile-kpi-grid small {
+  color: var(--muted);
+  line-height: 1.35;
+}
+
+.auth-reset-panel,
+.inline-collapsible,
+.calendar-popover,
+.interval-editor,
+.segment-editor,
+.strength-editor,
+.detail-row,
+.bar-row,
+.summary-card,
+.table-row,
+.dashboard-load-grid div,
+.z2-group,
+.z2-erg-card,
+.z2-erg-kpi-grid div,
+.z2-erg-buckets div,
+.z2-progress-card,
+.z2-collapsible-list,
+.z2-detail,
+.z2-insight-card,
+.workout-detail-source,
+.workout-detail-controls,
+.workout-detail-section,
+.workout-detail-note,
+.workout-detail-bulk-tools,
+.analysis-model-note,
+.analysis-rpe-editor,
+.intensity-block,
+.intervals-preview-detail,
+.intervals-raw-grid code,
+.empty-state {
+  border-color: var(--line);
+  background: var(--surface-2);
+}
+
+.sidebar {
+  border-right-color: var(--line);
+  background: rgba(9, 10, 11, 0.92);
+  backdrop-filter: blur(18px);
+}
+
+.brand-mark {
+  border-radius: 13px;
+  background:
+    linear-gradient(135deg, var(--accent) 0 34%, transparent 34%),
+    linear-gradient(45deg, #4b74ff 0 50%, #f5b84b 50%);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14), 0 12px 30px rgba(199, 243, 106, 0.12);
+}
+
+.brand strong,
+.panel h2,
+.metric-card strong,
+.workout-detail-hero strong,
+.z2-progress-card strong,
+.z2-erg-card strong,
+.coach-panel-header strong {
+  color: var(--ink);
+}
+
+.brand small,
+.sync-card small,
+.eyebrow,
+.panel-label,
+.metric-card span,
+.metric-card small,
+.help-text,
+label,
+.z2-group-header span,
+.z2-row small,
+.z2-row span,
+.z2-erg-card span,
+.z2-erg-card dt,
+.z2-erg-card small,
+.z2-progress-card span,
+.z2-progress-card small,
+.workout-detail-hero span,
+.workout-detail-hero small,
+.workout-detail-source span,
+.workout-detail-source small,
+.workout-detail-section-header span,
+.workout-detail-section-header div > span,
+.workout-detail-controls span,
+.workout-detail-controls small,
+.analysis-model-note span,
+.coach-panel-header span,
+.coach-example,
+.coach-table-head,
+.coach-table-row small {
+  color: var(--muted);
+}
+
+.eyebrow,
+.panel-label,
+.metric-card span,
+.z2-erg-card span,
+.z2-progress-card span,
+.workout-detail-hero span,
+.workout-detail-source span,
+.workout-detail-section-header span,
+.workout-detail-controls span,
+.analysis-model-note span {
+  letter-spacing: 0.04em;
+}
+
+.main {
+  padding: 32px;
+}
+
+.topbar {
+  align-items: center;
+  margin-bottom: 28px;
+}
+
+.topbar h1 {
+  max-width: 740px;
+  font-size: clamp(2.15rem, 4.4vw, 4.4rem);
+  color: var(--ink);
+}
+
+.nav-item {
+  min-height: 46px;
+  border-radius: 12px;
+  color: var(--muted);
+}
+
+.nav-item:hover {
+  border-color: rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--ink);
+}
+
+.nav-item.is-active {
+  border-color: rgba(199, 243, 106, 0.25);
+  background: linear-gradient(90deg, rgba(199, 243, 106, 0.16), rgba(199, 243, 106, 0.04));
+  color: var(--accent);
+}
+
+.sync-card {
+  background: rgba(24, 27, 32, 0.92);
+}
+
+.status-dot {
+  background: var(--yellow);
+  box-shadow: 0 0 0 5px rgba(245, 184, 75, 0.13);
+}
+
+.status-dot.is-ready {
+  background: var(--accent);
+  box-shadow: 0 0 0 5px rgba(199, 243, 106, 0.15);
+}
+
+.status-dot.is-error {
+  background: var(--rose);
+  box-shadow: 0 0 0 5px rgba(255, 107, 129, 0.14);
+}
+
+.metric-card {
+  min-height: 126px;
+  padding: 20px;
+  border-radius: var(--radius);
+}
+
+.metric-card strong {
+  font-size: clamp(1.9rem, 3vw, 2.6rem);
+}
+
+.panel {
+  padding: 20px;
+  border-radius: var(--radius);
+}
+
+.panel-header {
+  margin-bottom: 18px;
+}
+
+.ghost-button,
+.primary-button,
+.icon-button,
+.segmented-control button,
+.z2-page-list button {
+  border-radius: 12px;
+}
+
+.ghost-button {
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--ink);
+}
+
+.ghost-button:hover,
+.icon-button:hover,
+.z2-page-list button:hover {
+  border-color: rgba(199, 243, 106, 0.28);
+  background: rgba(199, 243, 106, 0.08);
+  color: var(--accent);
+}
+
+.primary-button {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #0a0c0e;
+  box-shadow: 0 10px 26px rgba(199, 243, 106, 0.16);
+}
+
+.primary-button:hover {
+  background: #d8ff82;
+  transform: translateY(-1px);
+}
+
+.icon-button {
+  background: var(--surface-3);
+}
+
+.segmented-control button,
+.z2-metric-toggles label {
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--muted);
+}
+
+.segmented-control button.is-active,
+.z2-page-list button.is-active {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #090a0b;
+}
+
+.z2-metric-toggles input {
+  accent-color: var(--accent);
+}
+
+.z2-metric-toggles label:has(input:checked) {
+  border-color: rgba(199, 243, 106, 0.38);
+  background: rgba(199, 243, 106, 0.1);
+  color: var(--ink);
+}
+
+.workout-item,
+.z2-row,
+.z2-erg-lap-row,
+.intensity-rep-row,
+.coach-table-row:not(.coach-table-head),
+.quality-item,
+.bulk-category-card {
+  border-color: var(--line);
+  background: rgba(255, 255, 255, 0.035);
+}
+
+.workout-item:hover,
+.z2-row:hover,
+.z2-row:focus-visible,
+.z2-row.is-selected,
+.z2-erg-lap-row:not(.z2-erg-lap-head):hover,
+.z2-erg-lap-row:not(.z2-erg-lap-head):focus-visible,
+.intensity-rep-row:not(.intensity-rep-head):hover,
+.intensity-rep-row:not(.intensity-rep-head):focus-visible,
+.coach-table-row:not(.coach-table-head):hover {
+  border-color: rgba(199, 243, 106, 0.42);
+  background: rgba(199, 243, 106, 0.08);
+}
+
+.bar-track {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.bar-fill {
+  background: linear-gradient(90deg, var(--accent), var(--accent-2));
+}
+
+.dashboard-load-chart,
+.z2-trend-chart {
+  border-color: var(--line);
+  background: #0e1114;
+}
+
+.dashboard-load-area {
+  fill: rgba(92, 200, 255, 0.12);
+}
+
+.dashboard-load-fitness {
+  stroke: #5cc8ff;
+}
+
+.dashboard-load-fatigue {
+  stroke: #d35cff;
+}
+
+.dashboard-load-zero {
+  stroke: rgba(255, 255, 255, 0.18);
+}
+
+.summary-card.is-error {
+  border-color: rgba(255, 107, 129, 0.34);
+  background: rgba(255, 107, 129, 0.1);
+}
+
+.danger-button {
+  border-color: rgba(255, 107, 129, 0.4);
+  background: rgba(255, 107, 129, 0.12);
+  color: #ff9aaa;
+}
+
+.calendar-day {
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.calendar-day.is-selected {
+  border-color: var(--accent);
+  background: rgba(199, 243, 106, 0.12);
+}
+
+.calendar-day.has-workout::after {
+  background: var(--accent);
+}
+
+.z2-progress-card.is-good,
+.analysis-model-note.is-good,
+.z2-insight-card.is-good,
+.z2-zone-card {
+  border-color: rgba(126, 231, 135, 0.28);
+  background: rgba(126, 231, 135, 0.08);
+}
+
+.z2-progress-card.is-warning,
+.z2-insight-card.is-warning {
+  border-color: rgba(245, 184, 75, 0.32);
+  background: rgba(245, 184, 75, 0.09);
+}
+
+.z2-progress-card.is-neutral,
+.analysis-model-note.is-muted {
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.workout-detail-hero {
+  border-color: rgba(199, 243, 106, 0.22);
+  background:
+    linear-gradient(135deg, rgba(199, 243, 106, 0.11), transparent 42%),
+    var(--surface-2);
+  border-radius: var(--radius-lg);
+}
+
+.workout-detail-source.is-cardio {
+  border-color: rgba(92, 200, 255, 0.28);
+  background: rgba(92, 200, 255, 0.08);
+}
+
+.workout-detail-row,
+.workout-detail-head,
+.workout-detail-row-edit,
+.interval-table-row,
+.segment-table-row {
+  border-color: var(--line);
+}
+
+.workout-detail-head,
+.z2-erg-lap-head,
+.intensity-rep-head {
+  background: rgba(255, 255, 255, 0.035);
+}
+
+.coach-fab {
+  background: var(--accent);
+  color: #090a0b;
+  box-shadow: 0 18px 45px rgba(199, 243, 106, 0.22);
+}
+
+.coach-panel {
+  border-radius: var(--radius-lg);
+}
+
+.coach-messages {
+  background: #0d0f12;
+}
+
+.coach-message {
+  background: var(--surface-2);
+}
+
+.coach-message.is-user {
+  background: var(--accent);
+  color: #090a0b;
+}
+
+.coach-form {
+  background: var(--surface);
+}
+
+.coach-table-row {
+  background: rgba(255, 255, 255, 0.035);
+}
+
+.empty-state {
+  color: var(--muted);
+}
+
+.z2-gap-item.is-ready,
+.quality-item.is-high {
+  border-color: rgba(245, 184, 75, 0.34);
+  background: rgba(245, 184, 75, 0.08);
+}
+
+.issue-pill.high {
+  border-color: rgba(255, 107, 129, 0.42);
+  background: rgba(255, 107, 129, 0.12);
+  color: #ff9aaa;
+}
+
+.issue-pill.medium,
+.issue-pill.warning {
+  border-color: rgba(245, 184, 75, 0.34);
+  background: rgba(245, 184, 75, 0.1);
+  color: #ffd187;
+}
+
+.z2-zone-grid div,
+.z2-chart-card,
+.z2-year-grid div,
+.z2-quality-panel,
+.vo2-quality-strip div {
+  border-color: var(--line);
+  background: var(--surface-2);
+}
+
+.z2-volume-bar {
+  fill: rgba(199, 243, 106, 0.16);
+}
+
+.z2-chart-point {
+  stroke: var(--surface);
+}
+
+.z2-chart-point:hover,
+.z2-chart-point:focus-visible {
+  stroke: var(--accent);
+}
+
+.z2-chart-legend .volume {
+  background: rgba(199, 243, 106, 0.28);
+}
+
+.z2-chart-hover,
+.z2-chart-empty {
+  border-color: var(--line);
+  background: rgba(255, 255, 255, 0.035);
+  color: var(--muted);
+}
+
+.z2-chart-hover.is-active {
+  border-color: rgba(199, 243, 106, 0.36);
+  background: rgba(199, 243, 106, 0.09);
+  color: var(--ink);
+}
+
+.z2-quality-panel.is-good {
+  border-color: rgba(126, 231, 135, 0.28);
+  background: rgba(126, 231, 135, 0.08);
+}
+
+.z2-quality-panel.is-warning {
+  border-color: rgba(245, 184, 75, 0.32);
+  background: rgba(245, 184, 75, 0.09);
+}
+
+.z2-quality-panel.is-low {
+  border-color: rgba(255, 107, 129, 0.34);
+  background: rgba(255, 107, 129, 0.1);
+}
+
+.z2-quality-grid div {
+  border-color: var(--line);
+  background: rgba(255, 255, 255, 0.035);
+}
+
+.workout-detail-controls input,
+.workout-detail-controls select,
+.workout-detail-bulk-grid input,
+.workout-detail-bulk-grid select,
+.workout-detail-row-edit input,
+.workout-detail-row-edit select,
+.analysis-rpe-editor input,
+.quality-editor input,
+.quality-editor select,
+.quality-editor textarea,
+.inline-hr-editor input {
+  background: #0e1114;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-track {
+  background: rgba(255, 255, 255, 0.04);
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.18);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(199, 243, 106, 0.35);
+}
+
+@media (max-width: 980px) {
+  .sidebar {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    gap: 16px;
+    height: auto;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .nav-list {
+    overflow-x: auto;
+    grid-template-columns: repeat(6, minmax(104px, 1fr));
+    padding-bottom: 2px;
+  }
+}
+
+@media (max-width: 620px) {
+  .main,
+  .sidebar {
+    padding: 16px max(14px, env(safe-area-inset-right)) 16px max(14px, env(safe-area-inset-left));
+  }
+
+  .topbar h1 {
+    font-size: 2rem;
+  }
+
+  .metrics-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .metric-card {
+    min-height: 112px;
+    padding: 16px;
+  }
+
+  .week-target-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .panel {
+    padding: 16px;
   }
 }
