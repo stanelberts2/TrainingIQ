@@ -71,6 +71,24 @@ export function classifyWorkout(workout = {}) {
   });
 }
 
+export function hasZ2WorkoutTitle(workout, sport) {
+  const title = normalizedText(workout?.title);
+  const zone2 = /\b(?:z2|zone[\s_-]*2)\b/.test(title);
+  if (sport === "running") return zone2 || /\beasy[\s_-]+(?:long[\s_-]+)?run\b/.test(title);
+  if (sport === "cycling") return zone2 || /\beasy[\s_-]+bike(?:erg)?\b/.test(title);
+  return false;
+}
+
+export function isEligibleZ2Bike(workout) {
+  if (!hasZ2WorkoutTitle(workout, "cycling")) return false;
+  const override = normalizeFamily(workout.rawPayload?.reviewContext?.overrideAnalysisFamily);
+  const evidence = workoutEvidence(workout);
+  return (!override || override === "z2")
+    && !evidence.manualExclusion
+    && !evidence.vo2 && !evidence.threshold && !evidence.hyrox
+    && !evidence.race && !evidence.intensiveStructure;
+}
+
 export function isEligibleZ2Run(workout) {
   const classification = classifyWorkout(workout);
   return classification.family === "z2" && classification.subtype === "run" && classification.eligible;
@@ -85,6 +103,7 @@ export function formatClassificationReason(reason) {
     hyrox_detected: "HYROX-signaal gevonden.",
     race_detected: "Race/simulatie-signaal gevonden.",
     not_full_z2_session: "Niet duidelijk als volledige Z2-sessie gelabeld.",
+    missing_z2_title: "Titel bevat geen Z2, Zone 2 of Easy run.",
     missing_hr: "Hartslag ontbreekt.",
     missing_duration: "Duur ontbreekt.",
     manual_exclusion: "Handmatig uitgesloten.",
@@ -102,6 +121,7 @@ function applyZ2RunEligibilityRules({ workout, evidence, dataQuality, reasons })
   if (evidence.ergOrBike) reasons.push("bike_ski_row_detected");
   if (evidence.intensiveStructure) reasons.push("wrong_training_type");
   if (!evidence.fullZ2Intent) reasons.push("not_full_z2_session");
+  if (!hasZ2WorkoutTitle(workout, "running")) reasons.push("missing_z2_title");
   if (!dataQuality.hasDuration) reasons.push("missing_duration");
   if (!dataQuality.hasHr) reasons.push("missing_hr");
 }
@@ -170,6 +190,7 @@ function workoutEvidence(workout) {
     || category === "erg_z2"
     || type === "z2"
     || /^z2($|[\s_-])/.test(type)
+    || hasZ2WorkoutTitle(workout, workout.sport)
     || /(zone 2|zone2|\bz2\b|easy run|easy duur|duurloop|rustige duur|rustig hardlopen)/.test(haystack);
   const intensiveStructure = /(over under|over-under|over\/under|under over|under-over|interval|blok|rep|all out|race pace)/.test(haystack)
     && !/(easy run|rustige duur|duurloop)/.test(haystack);
