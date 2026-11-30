@@ -1,0 +1,110 @@
+import assert from "node:assert/strict";
+import {chromium} from "playwright";
+const mock = `
+const owner="11111111-1111-1111-1111-111111111111";
+let user={id:owner,email:"fixture@example.invalid"}, next=1;
+const tables={
+ workouts:[{id:"fixture-run",user_id:owner,source:"strava",external_id:"123",date:"2026-11-30",sport:"running",title:"Easy run fixture",workout_type:"z2",duration_min:40,distance_km:7,avg_hr:145,max_hr:149,notes:"Strava description",raw_payload:{},workout_laps:[],workout_segments:[]}],
+ workout_logbook_entries:[],planned_sessions:[],training_goals:[],personal_records:[],knowledge_entries:[],data_sources:[]
+};
+class Query{
+ constructor(table){this.table=table;this.filters=[];this.op="read";this.orders=[];}
+ select(){return this;}
+ eq(k,v){this.filters.push(r=>String(r[k])===String(v));return this;}
+ order(k,o={}){this.orders.push([k,o.ascending!==false]);return this;}
+ range(a,b){this.bounds=[a,b];return this;}
+ limit(n){this.bounds=[0,n-1];return this;}
+ single(){this.one=true;return this;}
+ maybeSingle(){this.one=true;this.optional=true;return this;}
+ insert(v){this.op="insert";this.payload=Array.isArray(v)?v:[v];return this;}
+ update(v){this.op="update";this.payload=v;return this;}
+ upsert(v){this.op="upsert";this.payload=v;return this;}
+ delete(){this.op="delete";return this;}
+ then(resolve,reject){
+  try{
+   const rows=tables[this.table]||(tables[this.table]=[]);
+   let data=rows.filter(r=>this.filters.every(f=>f(r)));
+   if(this.op==="insert"){data=this.payload.map(v=>({id:"mock-"+next++,created_at:"2026-11-30T12:00:00Z",...v}));rows.push(...data);}
+   if(this.op==="upsert"){
+    let row=rows.find(r=>r.workout_id===this.payload.workout_id&&r.user_id===this.payload.user_id);
+    if(row)Object.assign(row,this.payload);else{row={...this.payload};rows.push(row);}
+    data=[row];
+   }
+   if(this.op==="update")data.forEach(r=>Object.assign(r,this.payload));
+   if(this.op==="delete")for(const r of data)rows.splice(rows.indexOf(r),1);
+   if(this.orders.length)data=[...data].sort((a,b)=>{for(const [k,asc] of this.orders){const n=String(a[k]??"").localeCompare(String(b[k]??""));if(n)return asc?n:-n;}return 0;});
+   if(this.bounds)data=data.slice(this.bounds[0],this.bounds[1]+1);
+   return Promise.resolve({data:this.one?data[0]||null:data,error:this.one&&!this.optional&&!data.length?{message:"No row"}:null}).then(resolve,reject);
+  }catch(e){return Promise.reject(e).then(resolve,reject);}
+ }
+}
+export function createClient(){
+ return {from:table=>new Query(table),auth:{getUser:async()=>({data:{user},error:null}),getSession:async()=>({data:{session:null},error:null}),signOut:async()=>{user=null;return {error:null};}},functions:{invoke:async()=>({data:{},error:null})}};
+}
+`;
+const browser=await chromium.launch({headless:true});
+const context=await browser.newContext({viewport:{width:1280,height:900},serviceWorkers:"block",acceptDownloads:true});
+const page=await context.newPage();
+const errors=[];
+page.on("pageerror",e=>errors.push(e.message));
+page.on("dialog",d=>d.accept());
+await page.route("https://cdn.jsdelivr.net/**",r=>r.fulfill({status:200,contentType:"application/javascript",headers:{"access-control-allow-origin":"*"},body:mock}));
+await page.route("https://*.supabase.co/**",r=>r.abort());
+await page.addInitScript(()=>{localStorage.setItem("trainiq-clean-workouts","[]");localStorage.setItem("trainiq-last-auto-sync-at",new Date().toISOString().slice(0,10));});
+const form=page.locator("#v1EntryForm");
+const nav=id=>page.locator('.nav-item[data-view="'+id+'"]').click();
+const fill=(name,value)=>form.locator('[name="'+name+'"]').fill(value);
+const select=(name,value)=>form.locator('[name="'+name+'"]').selectOption(value);
+async function saved(){
+ await form.locator('button[type="submit"]').click();
+ await page.waitForFunction(()=>document.querySelector("#v1WorkspaceStatus").textContent==="Opgeslagen.");
+}
+async function tab(id){await page.locator('[data-v1-tab="'+id+'"]').click();await form.waitFor({state:"visible"});}
+try{
+ await page.goto("http://127.0.0.1:5173/",{waitUntil:"domcontentloaded"});
+ await page.locator("body.is-authenticated").waitFor();
+ await nav("workouts");
+ await page.locator('#workoutList [data-workout-id="fixture-run"]').waitFor();
+ await page.locator('#logbookFilters input[name="query"]').fill("no matching workout");
+ await page.waitForFunction(()=>document.querySelector("#logbookCount").textContent==="0 workouts");
+ await page.locator("#clearLogbookFilters").click();
+ await page.locator('#workoutList [data-workout-id="fixture-run"]').click();
+ await page.locator("#v1WorkoutNote").waitFor();
+ await page.waitForFunction(()=>!document.querySelector("#v1WorkoutNote").disabled);
+ await page.locator("#v1WorkoutNote").fill("Personal testnotitie");
+ await page.locator("#v1WorkoutType").selectOption("recovery");
+ await page.locator("[data-v1-save-note]").click();
+ await page.waitForFunction(()=>document.querySelector("#v1NoteStatus").textContent.includes("opgeslagen"));
+ await page.locator("#workoutDetailBackButton").click();
+ await page.locator('#logbookFilters input[name="query"]').fill("testnotitie");
+ await page.waitForFunction(()=>document.querySelector("#logbookCount").textContent==="1 workouts");
+ await page.locator("#clearLogbookFilters").click();
+ const download=page.waitForEvent("download");
+ await page.locator("#exportWorkoutsV1").click();
+ assert.match((await download).suggestedFilename(),/trainingiq-workouts/);
+ await nav("v1Workspace");await form.waitFor();
+ await fill("title","Planned easy run");await fill("session_date","2026-12-01");await select("sport","running");await select("phase","taper");await fill("duration_min","45");await fill("distance_km","8");await select("completed_workout_id","fixture-run");await saved();
+ await page.waitForFunction(()=>document.querySelector("#v1EntryList").textContent.includes("Verschil minuten: -5"));
+ await page.locator('[data-v1-day="2026-12-01"]').click();
+ await page.locator("[data-v1-copy-week]").click();
+ await page.waitForFunction(()=>document.querySelector("#v1WorkspaceStatus").textContent==="Trainingsweek gekopieerd.");
+ await page.waitForFunction(()=>document.querySelector("#v1EntryList").textContent.includes("Nog niet gekoppeld"));
+ await tab("goals");await fill("title","Test race");await fill("metric_name","Tijd");await fill("target_value","57");await fill("target_unit","min");await fill("baseline_value","62");await fill("current_value","59.5");await fill("due_date","2027-01-26");await saved();
+ await page.waitForFunction(()=>document.querySelector("#v1EntryList").textContent.includes("Voortgang 50%"));
+ await tab("records");await fill("metric_name","5 km");await fill("metric_value","20");await fill("metric_unit","min");await saved();
+ await page.waitForFunction(()=>document.querySelector("#v1EntryList").textContent.includes("5 km"));
+ await tab("knowledge");await fill("title","Test onderzoek");await select("category","hyrox");await fill("source_url","https://example.invalid/study");await fill("summary","Een test");await fill("takeaways","Toepassing");await fill("context_pack","Test thema");await saved();
+ await page.locator("#v1EntryList").getByRole("link",{name:"Bron openen"}).waitFor();
+ await page.locator("#v1KnowledgeCategory").selectOption("voeding");
+ await page.waitForFunction(()=>document.querySelector("#v1EntryList").textContent.includes("Nog geen items"));
+ await page.locator("#v1KnowledgeCategory").selectOption("hyrox");
+ await page.waitForFunction(()=>document.querySelector("#v1EntryList").textContent.includes("Test onderzoek"));
+ const workspaceDownload=page.waitForEvent("download");await page.locator("#v1ExportWorkspace").click();assert.match((await workspaceDownload).suggestedFilename(),/trainingiq-planning-kennis/);
+ await page.setViewportSize({width:390,height:844});await tab("plans");
+ await page.locator(".v1-calendar").waitFor({state:"visible"});
+ const calendar=await page.locator(".v1-calendar").boundingBox();assert.ok(calendar&&calendar.width<=390,"Calendar must fit mobile viewport");
+ await nav("profile");await page.locator("#profileSignOutButton").click();await page.locator("body.is-auth-required").waitFor();
+ assert.equal(await page.locator("#v1WorkspaceContent").textContent(),"");
+ assert.deepEqual(errors,[]);
+ console.log("V1 desktop/mobile smoke tests passed (mocked cloud).");
+}finally{await browser.close();}

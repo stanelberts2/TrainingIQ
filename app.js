@@ -1,3 +1,5 @@
+import { filterLogbook, localDateKey } from "./data/v1Helpers.js";
+import { createV1Workspace } from "./data/v1Workspace.js";
 import { numberOrZero, sportLabels } from "./data/workoutModel.js";
 import {
   classifyWorkout,
@@ -44,6 +46,11 @@ const state = {
   workouts: loadStoredWorkouts(),
   selectedWorkoutId: null,
   sportFilter: "all",
+  logbookFilters: { query: "", type: "", from: "", to: "" },
+  logbookEntries: new Map(),
+  logbookEntriesOwner: null,
+  logbookEntriesReady: false,
+  logbookEntriesError: "",
   calendarOpen: false,
   calendarMonth: null,
   selectedDate: null,
@@ -845,9 +852,20 @@ function renderSyncSidebar() {
 }
 
 function renderWorkoutList() {
-  const filtered = state.sportFilter === "all"
-    ? sortedWorkouts()
-    : sortedWorkouts().filter((workout) => matchesWorkoutSportFilter(workout, state.sportFilter));
+  const source = sortedWorkouts().filter(w => state.sportFilter === "all" || matchesWorkoutSportFilter(w,state.sportFilter)).map(w => {
+    const entry = state.logbookEntries.get(String(w.id));
+    return entry ? {...w, workoutType:entry.training_type || w.workoutType, notes:[w.notes,entry.note].filter(Boolean).join(" ")} : w;
+  });
+  const typeFilter = document.querySelector("#workoutTypeFilter");
+  if (typeFilter) {
+    const types = uniqueValues(source.map(w => w.workoutType || "general")).sort();
+    typeFilter.innerHTML = '<option value="">Alle trainingstypen</option>' + types.map(t => `<option value="${escapeHtml(t)}">${escapeHtml(t)}</option>`).join("");
+    if (types.includes(state.logbookFilters.type)) typeFilter.value = state.logbookFilters.type;
+    else state.logbookFilters.type = "";
+  }
+  const filtered = filterLogbook(source, state.logbookFilters);
+  const count = document.querySelector("#logbookCount");
+  if (count) count.textContent = filtered.length + " workouts";
   const pageSize = Z2_WORKOUTS_PER_PAGE;
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
   state.workoutPage = Math.min(Math.max(1, state.workoutPage || 1), totalPages);
@@ -939,8 +957,8 @@ function renderAgenda() {
   els.agendaList.innerHTML = dayWorkouts.length
     ? dayWorkouts.map((workout) => `
       <div class="agenda-item">
-        <strong>${workout.title}</strong>
-        <span>${sportLabels[workout.sport]} · ${workout.workoutType} · ${formatDuration(numberOrZero(workout.durationMin))}</span>
+        <strong>${escapeHtml(workout.title)}</strong>
+        <span>${escapeHtml(sportLabels[workout.sport] || workout.sport)} · ${escapeHtml(workout.workoutType)} · ${formatDuration(numberOrZero(workout.durationMin))}</span>
       </div>
     `).join("")
     : `<p class="empty-state">Geen trainingen op deze datum.</p>`;
@@ -951,7 +969,7 @@ function renderAnalysisOptions() {
   state.selectedWorkoutId = state.selectedWorkoutId || workouts[0]?.id || null;
 
   els.analysisWorkoutSelect.innerHTML = workouts.length
-    ? workouts.map((workout) => `<option value="${workout.id}">${formatDate(workout.date)} - ${workout.title}</option>`).join("")
+    ? workouts.map((workout) => `<option value="${escapeHtml(workout.id)}">${formatDate(workout.date)} - ${escapeHtml(workout.title)}</option>`).join("")
     : `<option value="">Geen workouts</option>`;
 
   if (state.selectedWorkoutId) {
@@ -4908,6 +4926,7 @@ function renderWorkoutDetail() {
     return;
   }
 
+  const logEntry = state.logbookEntries.get(String(selected.id));
   const route = getWorkoutAnalysisRoute(selected);
   const isZ2Route = route.analysisRoute === ANALYSIS_ROUTES.Z2_RUN;
   const z2Group = isZ2Route
@@ -4947,7 +4966,18 @@ function renderWorkoutDetail() {
     ${z2Group ? renderZ2SelectedWorkoutDetail(z2Group, z2Group.workouts, selected) : ""}
     ${renderWorkoutDetailReviewPanel(selected)}
     ${shouldShowWorkoutSegments(selected) ? renderWorkoutDetailSegments(selected) : ""}
-    ${selected.notes ? `<section class="workout-detail-note"><strong>Notitie</strong><p>${escapeHtml(selected.notes)}</p></section>` : ""}
+    <section class="workout-detail-note">
+      ${selected.notes ? `<strong>Bronnotitie</strong><p>${escapeHtml(selected.notes)}</p>` : ""}
+      <label for="v1WorkoutNote">Eigen notitie (los van Strava)</label>
+      <textarea id="v1WorkoutNote" rows="3" maxlength="4000" ${state.logbookEntriesReady ? "" : "disabled"}>${escapeHtml(logEntry?.note || "")}</textarea>
+      <label for="v1WorkoutType">Logboektype (wijzigt geen prestatieanalyse)</label>
+      <select id="v1WorkoutType" ${state.logbookEntriesReady ? "" : "disabled"}>
+        <option value="">Automatisch · ${escapeHtml(selected.workoutType || "general")}</option>
+        ${uniqueValues(["z2","threshold","vo2max","hyrox","strength","recovery","general",selected.workoutType,logEntry?.training_type]).map(t=>`<option value="${escapeHtml(t)}" ${logEntry?.training_type===t?"selected":""}>${escapeHtml(t)}</option>`).join("")}
+      </select>
+      <button class="primary-button compact-button" type="button" data-v1-save-note ${state.logbookEntriesReady ? "" : "disabled"}>Logboekgegevens opslaan</button>
+      <p role="status" id="v1NoteStatus">${escapeHtml(state.logbookEntriesError || (state.logbookEntriesReady ? "" : "Logboekgegevens laden…"))}</p>
+    </section>
   `;
 }
 
@@ -8547,6 +8577,14 @@ function explainAuthError(error) {
 }
 
 function setAuthGate(user = state.supabaseUser) {
+  v1Workspace.resetForUser(user?.id || null);
+  if ((user?.id || null) !== state.logbookEntriesOwner) {
+    state.logbookEntriesOwner = user?.id || null;
+    state.logbookEntries = new Map();
+    state.logbookEntriesReady = false;
+    state.logbookEntriesError = "";
+    if (user) loadV1LogbookEntries(user.id);
+  }
   if (TEMP_DISABLE_AUTH_GATE) {
     if (els.authScreen) els.authScreen.hidden = true;
     if (els.appShell) els.appShell.hidden = false;
@@ -11304,10 +11342,36 @@ async function uploadImportedWorkouts(importedCount, importMessages = [], fileSu
   }
 }
 
+const v1Workspace = createV1Workspace({ getWorkouts: () => state.workouts, getUser: () => state.supabaseUser });
+let v1LogbookLoadToken = 0;
+async function loadV1LogbookEntries(owner) {
+  const token = ++v1LogbookLoadToken;
+  try {
+    const { getSupabaseClient } = await import("./lib/supabase.js");
+    const client = getSupabaseClient();
+    const entries = new Map();
+    for(let start=0;;start+=500){
+      const {data,error} = await client.from("workout_logbook_entries").select("workout_id,note,training_type").eq("user_id",owner).order("workout_id").range(start,start+499);
+      if(error)throw error;
+      for(const row of data||[])entries.set(String(row.workout_id),row);
+      if((data||[]).length<500)break;
+    }
+    if(token!==v1LogbookLoadToken||owner!==state.logbookEntriesOwner)return;
+    state.logbookEntries=entries; state.logbookEntriesReady=true; state.logbookEntriesError="";
+  }catch(error){
+    if(token!==v1LogbookLoadToken||owner!==state.logbookEntriesOwner)return;
+    state.logbookEntriesError="Logboekgegevens niet beschikbaar: "+error.message;
+  }
+  renderWorkoutList();
+  renderWorkoutDetail();
+}
+
 function setView(viewId) {
   els.views.forEach((view) => view.classList.toggle("is-visible", view.id === viewId));
   els.navItems.forEach((item) => item.classList.toggle("is-active", item.dataset.view === viewId));
   if (viewId === "analysis" && state.analysisTab === "z2") renderZ2Analysis();
+  if (viewId === "v1Workspace") v1Workspace.refresh();
+  if (["workouts","workoutDetail"].includes(viewId) && state.logbookEntriesError && state.logbookEntriesOwner) loadV1LogbookEntries(state.logbookEntriesOwner);
 }
 
 function bindEvents() {
@@ -11332,7 +11396,30 @@ function bindEvents() {
     handleIntervalExerciseChange(event);
   });
 
-  els.workoutDetailContent?.addEventListener("click", (event) => {
+  els.workoutDetailContent?.addEventListener("click", async (event) => {
+    const noteButton = event.target.closest("[data-v1-save-note]");
+    if (noteButton) {
+      const selected = state.workouts.find(w => w.id === state.selectedWorkoutId);
+      const note = document.querySelector("#v1WorkoutNote");
+      const status = document.querySelector("#v1NoteStatus");
+      if (!selected || !note || !status) return;
+      noteButton.disabled = true;
+      const value = note.value.trim();
+      const trainingType = document.querySelector("#v1WorkoutType")?.value || "";
+      try {
+        const user = await ensureSupabaseUser();
+        if (!user || user.id!==state.logbookEntriesOwner || !state.logbookEntriesReady) throw new Error("Log in om je logboekgegevens op te slaan.");
+        const { getSupabaseClient } = await import("./lib/supabase.js");
+        const { data,error } = await getSupabaseClient().from("workout_logbook_entries").upsert({workout_id:selected.id,user_id:user.id,note:value,training_type:trainingType},{onConflict:"user_id,workout_id"}).select("workout_id,note,training_type").single();
+        if (error) throw error;
+        if(user.id!==state.logbookEntriesOwner)return;
+        state.logbookEntries.set(String(selected.id),data);
+        renderWorkoutList();
+        status.textContent = "Logboekgegevens opgeslagen in Supabase.";
+      } catch (error) { status.textContent = "Niet opgeslagen: " + error.message; }
+      finally { noteButton.disabled = false; }
+      return;
+    }
     const contextSaveButton = event.target.closest("[data-detail-save-workout-context]");
     if (contextSaveButton) {
       handleWorkoutDetailContextSave(contextSaveButton);
@@ -11373,6 +11460,7 @@ function bindEvents() {
   });
 
   els.seedButton.addEventListener("click", () => {
+    if (!window.confirm("Lokale workouts vervangen door voorbeelddata? Je cloud-workouts worden niet verwijderd.")) return;
     state.workouts = resetWorkouts();
     state.selectedWorkoutId = state.workouts[0].id;
     state.selectedDate = state.workouts[0].date;
@@ -11460,6 +11548,27 @@ function bindEvents() {
     renderCalendar();
   });
 
+  document.querySelector("#logbookFilters")?.addEventListener("input", (event) => {
+    if (!event.target.name) return;
+    state.logbookFilters[event.target.name] = event.target.value;
+    state.workoutPage = 1;
+    renderWorkoutList();
+  });
+  document.querySelector("#clearLogbookFilters")?.addEventListener("click", () => {
+    document.querySelector("#logbookFilters").reset();
+    state.logbookFilters = {query:"",type:"",from:"",to:""};
+    state.sportFilter = "all";
+    els.sportFilter.value = "all";
+    state.workoutPage = 1;
+    renderWorkoutList();
+  });
+  document.querySelector("#exportWorkoutsV1")?.addEventListener("click", () => {
+    const workouts = state.workouts.map(({rawPayload, ...w}) => ({...w, logbookEntry:state.logbookEntries.get(String(w.id)) || null}));
+    const url = URL.createObjectURL(new Blob([JSON.stringify({exportedAt:new Date().toISOString(),workouts},null,2)],{type:"application/json"}));
+    const a = document.createElement("a");
+    a.href = url; a.download = "trainingiq-workouts-" + localDateKey() + ".json"; a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  });
   els.sportFilter.addEventListener("change", (event) => {
     state.sportFilter = event.target.value;
     state.workoutPage = 1;
@@ -11855,6 +11964,7 @@ function init() {
   resetSegmentRows();
   resetStrengthRows();
   bindEvents();
+  v1Workspace.bind();
   renderSupabaseConfig();
   setAuthGate(null);
   detectPasswordRecovery();

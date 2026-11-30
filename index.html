@@ -77,6 +77,7 @@
         <nav class="nav-list" aria-label="Hoofdnavigatie">
           <button class="nav-item is-active" type="button" data-view="dashboard">Dashboard</button>
           <button class="nav-item" type="button" data-view="workouts">Workouts</button>
+          <button class="nav-item" type="button" data-view="v1Workspace">Planning & doelen</button>
           <button class="nav-item" type="button" data-view="analysis">Analyse</button>
           <button class="nav-item" type="button" data-view="quality">Datacheck</button>
           <button class="nav-item" type="button" data-view="data">Data</button>
@@ -338,9 +339,33 @@
                   <option value="cycling">Fietsen</option>
                 </select>
               </div>
+              <form id="logbookFilters" class="workout-form" onsubmit="return false">
+                <label>Zoeken<input name="query" type="search" placeholder="Titel, type of notitie"></label>
+                <label>Trainingstype<select name="type" id="workoutTypeFilter"><option value="">Alle trainingstypen</option></select></label>
+                <label>Vanaf<input name="from" type="date"></label>
+                <label>Tot en met<input name="to" type="date"></label>
+                <button type="button" class="ghost-button" id="clearLogbookFilters">Filters wissen</button>
+                <button type="button" class="ghost-button" id="exportWorkoutsV1">Workouts exporteren</button>
+              </form>
+              <p id="logbookCount" role="status"></p>
               <div id="workoutList" class="workout-list"></div>
             </article>
           </div>
+        </section>
+
+        <section class="view" id="v1Workspace" aria-label="Planning, doelen en kennis">
+          <article class="panel">
+            <div class="panel-header"><div><p class="panel-label">TrainingIQ V1</p><h2>Planning, doelen en kennis</h2></div></div>
+            <div class="segmented-control" id="v1Tabs">
+              <button type="button" data-v1-tab="plans">Planning</button>
+              <button type="button" data-v1-tab="goals">Doelen</button>
+              <button type="button" data-v1-tab="records">Records</button>
+              <button type="button" data-v1-tab="knowledge">Kennis</button>
+            </div>
+            <button type="button" class="ghost-button compact-button" id="v1ExportWorkspace">Planning, doelen en kennis exporteren</button>
+            <p id="v1WorkspaceStatus" role="status"></p>
+            <div id="v1WorkspaceContent"></div>
+          </article>
         </section>
 
         <section class="view" id="analysis" aria-label="Analyse">

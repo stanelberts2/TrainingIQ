@@ -1,0 +1,49 @@
+name: V1 checks
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: local-test-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: node --check app.js && node --check data/v1Workspace.js
+      - run: npm test
+      - run: npm run build
+        if: always()
+      - name: Validate V1 schema and ownership in isolated Postgres
+        if: always()
+        env:
+          PGPASSWORD: local-test-only
+        run: |
+          psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f tests/v1-db-fixture.sql
+          psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/v1_workspace_schema_proposal.sql
+          psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f tests/v1-db-ownership.sql
+      - name: Install browser smoke-test runner
+        run: |
+          npm install --no-save --package-lock=false playwright@1.55.1
+          npx playwright install chromium --with-deps
+      - name: Browser smoke tests with mocked cloud and isolated user
+        run: |
+          python3 -m http.server 5173 --bind 127.0.0.1 > /tmp/trainiq-http.log 2>&1 &
+          node tests/v1-browser-smoke.mjs
