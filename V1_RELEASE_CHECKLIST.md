@@ -6,7 +6,7 @@ Preserve approved Z2 analysis and Strava synchronization. No new performance mod
 ## Implemented in this branch
 - Logbook title/note search, type/date/sport filters, reset and counts.
 - Owner-scoped personal note and display type, separate from Strava workout metadata.
-- JSON workout export (not a full database backup).
+- JSON workout and personal workspace exports (not a full database backup).
 - Calendar and weekly session copying, planned sessions, phase selection, explicit linking to actual workouts and comparison of minutes/distance.
 - Goals/competition dates, countdown, manual progress tracking and PR management.
 - Knowledge entries with categories, source URL, summary, takeaways and context theme.

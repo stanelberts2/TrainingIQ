@@ -1,6 +1,9 @@
 -- TrainingIQ V1: additive schema proposal. Apply only after review and tests.
 begin;
 alter table public.training_goals add column if not exists current_value numeric;
+-- Existing goal/PR owner RLS remains intact; restrict grants to browser CRUD.
+revoke all on public.training_goals,public.personal_records from anon,authenticated,public;
+grant select,insert,update,delete on public.training_goals,public.personal_records to authenticated;
 create table if not exists public.planned_sessions (
  id uuid primary key default gen_random_uuid(),
  user_id uuid not null references auth.users(id) on delete cascade,
@@ -41,13 +44,13 @@ create table if not exists public.workout_logbook_entries (
  foreign key(user_id,workout_id) references public.workouts(user_id,id) on delete cascade
 );
 alter table public.workout_logbook_entries enable row level security;
-revoke all on public.workout_logbook_entries from anon,public;
+revoke all on public.workout_logbook_entries from anon,authenticated,public;
 grant select,insert,update,delete on public.workout_logbook_entries to authenticated;
 create policy workout_logbook_entries_owner on public.workout_logbook_entries for all to authenticated
  using ((select auth.uid())=user_id) with check ((select auth.uid())=user_id);
 alter table public.planned_sessions enable row level security;
 alter table public.knowledge_entries enable row level security;
-revoke all on public.planned_sessions,public.knowledge_entries from anon,public;
+revoke all on public.planned_sessions,public.knowledge_entries from anon,authenticated,public;
 grant select,insert,update,delete on public.planned_sessions,public.knowledge_entries to authenticated;
 create policy planned_sessions_owner on public.planned_sessions for all to authenticated
  using ((select auth.uid())=user_id) with check ((select auth.uid())=user_id);

@@ -63,15 +63,25 @@ export function createV1Workspace({getWorkouts,getUser}) {
       def.fields.map(f=>fieldHTML(f,edit||(tab==="plans"&&selectedDay?{session_date:selectedDay}:{}),getWorkouts())).join("")+
       '<button class="primary-button" type="submit">Opslaan</button>'+(edit?'<button type="button" class="ghost-button" data-v1-cancel>Annuleren</button>':'')+'</form>';
   }
+  async function allRows(c,uid,table,order="id",ascending=true){
+    const result=[];
+    for(let start=0;;start+=500){
+      let query=c.from(table).select("*").eq("user_id",uid).order(order,{ascending});
+      if(order!=="id")query=query.order("id",{ascending:true});
+      const {data,error}=await query.range(start,start+499);
+      if(error)throw error;
+      result.push(...(data||[]));
+      if((data||[]).length<500)return result;
+    }
+  }
   async function refresh() {
     const token=++generation, current=tab, owner=getUser()?.id;
     rows=[]; edit=null; if(root())root().textContent="Laden…"; status("");
     try {
       const {c,uid}=await client();
-      const {data,error}=await c.from(cfg[current].table).select("*").eq("user_id",uid).order(cfg[current].order,{ascending:current!=="records"&&current!=="knowledge"}).limit(1000);
+      const data=await allRows(c,uid,cfg[current].table,cfg[current].order,current!=="records"&&current!=="knowledge");
       if(token!==generation||owner!==getUser()?.id)return;
-      if(error)throw error;
-      rows=data||[];paint();return true;
+      rows=data;paint();return true;
     }catch(error){if(token===generation){root().textContent="";status("Niet beschikbaar: "+error.message);}return false;}
   }
   async function save(form) {
@@ -99,7 +109,29 @@ export function createV1Workspace({getWorkouts,getUser}) {
       if(await refresh())status("Opgeslagen.");
     }finally{busy=false;const b=form.querySelector('button[type="submit"]');if(b)b.disabled=false;}
   }
+  async function exportWorkspace(){
+    if(busy)return;
+    const owner=getUser()?.id;
+    busy=true;
+    try{
+      const {c,uid}=await client();
+      const backup={format:"trainingiq-v1-user-export",exportedAt:new Date().toISOString()};
+      for(const [key,def] of Object.entries(cfg))backup[key]=await allRows(c,uid,def.table);
+      const notes=[];
+      for(let start=0;;start+=500){
+        const {data,error}=await c.from("workout_logbook_entries").select("workout_id,note,training_type").eq("user_id",uid).order("workout_id").range(start,start+499);
+        if(error)throw error;
+        notes.push(...(data||[]));if((data||[]).length<500)break;
+      }
+      backup.logbook=notes;
+      if(owner!==getUser()?.id)return;
+      const url=URL.createObjectURL(new Blob([JSON.stringify(backup,null,2)],{type:"application/json"}));
+      const a=document.createElement("a");a.href=url;a.download="trainingiq-planning-kennis-"+localDateKey()+".json";a.click();
+      setTimeout(()=>URL.revokeObjectURL(url),1000);status("Export gemaakt.");
+    }catch(error){status("Export niet gelukt: "+error.message);}finally{busy=false;}
+  }
   function bind(){
+    document.querySelector("#v1ExportWorkspace")?.addEventListener("click",exportWorkspace);
     document.querySelector("#v1Tabs")?.addEventListener("click",e=>{const b=e.target.closest("[data-v1-tab]");if(b&&!busy){tab=b.dataset.v1Tab;refresh();}});
     root()?.addEventListener("submit",async e=>{if(e.target.id!=="v1EntryForm")return;e.preventDefault();try{await save(e.target);}catch(error){status("Niet opgeslagen: "+error.message);}});
     root()?.addEventListener("change",e=>{if(e.target.id==="v1Month"&&e.target.value){month=e.target.value;selectedDay="";edit=null;paint();}if(e.target.id==="v1KnowledgeCategory"){knowledgeCategory=e.target.value;paint();}if(e.target.id==="v1KnowledgeQuery"){knowledgeQuery=e.target.value;paint();}});
