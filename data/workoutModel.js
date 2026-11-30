@@ -7,6 +7,29 @@ export const sportLabels = {
 
 export const allowedSports = Object.keys(sportLabels);
 
+const AVG_HR_FIELDS = [
+  "avgHr",
+  "avg_hr",
+  "average_heartrate",
+  "averageHeartRate",
+  "average_hr",
+  "Average Heart Rate",
+  "Gemiddelde hartslag",
+  "Average HR",
+  "Avg HR",
+  "hr",
+];
+
+const MAX_HR_FIELDS = [
+  "maxHr",
+  "max_hr",
+  "max_heartrate",
+  "maxHeartRate",
+  "Max Heart Rate",
+  "Max. hartslag",
+  "Max HR",
+];
+
 export const hyroxSegmentTypes = [
   "run",
   "ski_erg",
@@ -159,8 +182,8 @@ export function normalizeWorkout(input = {}) {
     workoutType: String(workoutType).trim() || "general",
     durationMin: numberOrZero(input.durationMin ?? input.duration_min),
     distanceKm: numberOrZero(input.distanceKm ?? input.distance_km),
-    avgHr: numberOrZero(input.avgHr ?? input.avg_hr),
-    maxHr: numberOrZero(input.maxHr ?? input.max_hr),
+    avgHr: hrFromKnownFields([input, input.rawPayload || input.raw_payload || {}], AVG_HR_FIELDS),
+    maxHr: hrFromKnownFields([input, input.rawPayload || input.raw_payload || {}], MAX_HR_FIELDS),
     load: numberOrZero(input.load ?? input.trainingLoad ?? input.training_load),
     avgPace: String(input.avgPace || input.avg_pace || ""),
     elevationGain: numberOrZero(input.elevationGain ?? input.elevation_gain),
@@ -435,8 +458,8 @@ function normalizeIntervals(intervals = []) {
         startOffsetSeconds: numberOrZero(interval.startOffsetSeconds ?? interval.start_offset_seconds),
         durationSeconds: normalizeDurationSeconds(interval.durationSeconds ?? interval.duration_seconds ?? interval.durationText),
         distanceMeters: numberOrZero(interval.distanceMeters ?? interval.distance_meters) || Math.round(distanceKm * 1000),
-        avgHr: numberOrZero(interval.avgHr ?? interval.avg_hr),
-        maxHr: numberOrZero(interval.maxHr ?? interval.max_hr),
+        avgHr: hrFromKnownFields([interval, interval.rawPayload || interval.raw_payload || {}], AVG_HR_FIELDS),
+        maxHr: hrFromKnownFields([interval, interval.rawPayload || interval.raw_payload || {}], MAX_HR_FIELDS),
         avgPace: String(interval.avgPace || interval.avg_pace || ""),
         rawPayload: interval.rawPayload || interval.raw_payload || {},
       };
@@ -622,4 +645,20 @@ function formatDurationLabel(durationSeconds) {
   }
 
   return `${durationSeconds}s`;
+}
+
+function hrFromKnownFields(sources = [], fields = []) {
+  for (const source of sources) {
+    if (!source || typeof source !== "object") continue;
+    for (const field of fields) {
+      const hr = validHr(source[field]);
+      if (hr) return hr;
+    }
+  }
+  return null;
+}
+
+function validHr(value) {
+  const hr = Math.round(numberOrZero(value));
+  return hr >= 35 && hr <= 230 ? hr : null;
 }
