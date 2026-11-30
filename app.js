@@ -1,5 +1,31 @@
 import { numberOrZero, sportLabels } from "./data/workoutModel.js";
 import {
+  classifyWorkout,
+  formatClassificationReason,
+  isEligibleZ2Run,
+} from "./data/analysisClassification.js";
+import {
+  analysisLapSourceLabel,
+  getPreferredAnalysisLaps,
+} from "./data/analysisLaps.js";
+import { getAnalysisLapRoles } from "./data/analysisLapRoles.js";
+import {
+  ANALYSIS_ROUTES,
+  getWorkoutAnalysisRoute,
+} from "./data/analysisRouting.js";
+import { getAnalysisBlocks, getEffectiveAnalysisLaps } from "./data/analysisBlocks.js";
+import { getThresholdAnalysisMetrics } from "./data/thresholdMetrics.js";
+import { getVo2AnalysisMetrics } from "./data/vo2Metrics.js";
+import { getWorkoutComparability } from "./data/workoutComparability.js";
+import { getHistoricalComparableWorkouts } from "./data/historicalComparableWorkouts.js";
+import { getIntervalProgress } from "./data/intervalProgress.js";
+import { getIntervalPeriodProgress } from "./data/intervalPeriodProgress.js";
+import { getZ2PeriodProgress } from "./data/z2PeriodProgress.js";
+import { getRunningProgressSummary } from "./data/runningProgressSummary.js";
+import { getWorkoutPerformanceEvidence } from "./data/performanceEvidence.js";
+import { getMetricDefinition } from "./data/metricRegistry.js";
+import { getWorkoutPerformanceObservations } from "./data/qualifiedPerformance.js";
+import {
   createManualWorkout,
   cleanWorkouts,
   importCsvWorkouts,
@@ -141,6 +167,14 @@ const INTENSITY_ANALYSIS_RULES = {
   },
 };
 
+function preferredAnalysisLapSelection(workout) {
+  return getPreferredAnalysisLaps(workout);
+}
+
+function analysisLapsForWorkout(workout) {
+  return preferredAnalysisLapSelection(workout).laps || [];
+}
+
 const els = {
   navItems: document.querySelectorAll(".nav-item"),
   views: document.querySelectorAll(".view"),
@@ -154,6 +188,8 @@ const els = {
   latestTitle: document.querySelector("#latestTitle"),
   latestWorkout: document.querySelector("#latestWorkout"),
   sportDistribution: document.querySelector("#sportDistribution"),
+  weeklyPlan: document.querySelector("#weeklyPlan"),
+  racePhase: document.querySelector("#racePhase"),
   dashboardLoad: document.querySelector("#dashboardLoad"),
   syncDot: document.querySelector("#syncDot"),
   syncTitle: document.querySelector("#syncTitle"),
@@ -188,6 +224,7 @@ const els = {
   workoutDetailContent: document.querySelector("#workoutDetailContent"),
   qualitySummary: document.querySelector("#qualitySummary"),
   qualitySaveStatus: document.querySelector("#qualitySaveStatus"),
+  z2RunClassificationCheck: document.querySelector("#z2RunClassificationCheck"),
   z2ErgDataGaps: document.querySelector("#z2ErgDataGaps"),
   vo2DataCheck: document.querySelector("#vo2DataCheck"),
   thresholdDataCheck: document.querySelector("#thresholdDataCheck"),
@@ -231,6 +268,10 @@ const els = {
   intervalsPreviewButton: document.querySelector("#intervalsPreviewButton"),
   intervalsStatus: document.querySelector("#intervalsStatus"),
   intervalsStatusBadge: document.querySelector("#intervalsStatusBadge"),
+  profileStatusBadge: document.querySelector("#profileStatusBadge"),
+  profileSummary: document.querySelector("#profileSummary"),
+  profileSyncButton: document.querySelector("#profileSyncButton"),
+  profileSignOutButton: document.querySelector("#profileSignOutButton"),
   coachFab: document.querySelector("#coachFab"),
   coachPanel: document.querySelector("#coachPanel"),
   coachCloseButton: document.querySelector("#coachCloseButton"),
@@ -238,6 +279,13 @@ const els = {
   coachForm: document.querySelector("#coachForm"),
   coachInput: document.querySelector("#coachInput"),
 };
+
+const WEEKLY_TRAINING_TARGETS = [
+  { key: "running", label: "Lopen", target: 3 },
+  { key: "cycling", label: "Fietsen", target: 1 },
+  { key: "strength", label: "Gym", target: 2 },
+  { key: "hyrox", label: "HYROX", target: 1 },
+];
 
 const segmentTypeLabels = {
   run: "Run",
@@ -512,28 +560,85 @@ function dateFromKey(dateKey) {
   return new Date(year, month - 1, day);
 }
 
+function workoutDate(workout) {
+  const key = String(workout?.date || "").slice(0, 10);
+  return key ? dateFromKey(key) : null;
+}
+
+function startOfWeek(date) {
+  const start = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  const day = start.getDay();
+  const diff = day === 0 ? -6 : 1 - day;
+  start.setDate(start.getDate() + diff);
+  return start;
+}
+
+function addDays(date, days) {
+  const next = new Date(date);
+  next.setDate(next.getDate() + days);
+  return next;
+}
+
+function workoutsInRange(workouts, start, end) {
+  return workouts.filter((workout) => {
+    const date = workoutDate(workout);
+    return date && date >= start && date < end;
+  });
+}
+
+function periodStats(workouts) {
+  return {
+    sessions: workouts.length,
+    durationMin: workouts.reduce((sum, workout) => sum + numberOrZero(workout.durationMin), 0),
+    load: workouts.reduce((sum, workout) => sum + estimatedTrainingLoad(workout), 0),
+    distanceKm: workouts.reduce((sum, workout) => sum + numberOrZero(workout.distanceKm), 0),
+  };
+}
+
+function formatPeriodChange(current, previous, unit = "") {
+  if (!previous) return current ? "Nieuw t.o.v. vorige periode" : "Geen vorige periode";
+  const delta = current - previous;
+  const percentage = Math.round((delta / previous) * 100);
+  if (!percentage) return "Gelijk aan vorige periode";
+  const direction = delta > 0 ? "hoger" : "lager";
+  return `${percentage > 0 ? "+" : ""}${percentage}% ${direction}${unit ? ` ${unit}` : ""}`;
+}
+
 function renderDashboard() {
   const workouts = state.workouts;
-  const totalDuration = workouts.reduce((sum, workout) => sum + numberOrZero(workout.durationMin), 0);
-  const totalLoad = workouts.reduce((sum, workout) => sum + numberOrZero(workout.load), 0);
   const latest = sortedWorkouts()[0];
-  const sportCounts = workouts.reduce((counts, workout) => {
-    counts[workout.sport] = (counts[workout.sport] || 0) + 1;
-    return counts;
-  }, {});
-  const focusSport = Object.entries(sportCounts).sort((a, b) => b[1] - a[1])[0];
+  const today = new Date();
+  const weekStart = startOfWeek(today);
+  const weekEnd = addDays(weekStart, 7);
+  const previousWeekStart = addDays(weekStart, -7);
+  const monthStart = new Date(today.getFullYear(), today.getMonth(), 1);
+  const monthEnd = new Date(today.getFullYear(), today.getMonth() + 1, 1);
+  const previousMonthStart = new Date(today.getFullYear(), today.getMonth() - 1, 1);
+  const weekWorkouts = workoutsInRange(workouts, weekStart, weekEnd);
+  const previousWeekWorkouts = workoutsInRange(workouts, previousWeekStart, weekStart);
+  const monthWorkouts = workoutsInRange(workouts, monthStart, monthEnd);
+  const previousMonthWorkouts = workoutsInRange(workouts, previousMonthStart, monthStart);
+  const weekStats = periodStats(weekWorkouts);
+  const previousWeekStats = periodStats(previousWeekWorkouts);
+  const monthStats = periodStats(monthWorkouts);
+  const previousMonthStats = periodStats(previousMonthWorkouts);
+  const targetTotal = WEEKLY_TRAINING_TARGETS.reduce((sum, target) => sum + target.target, 0);
+  const completedTargets = WEEKLY_TRAINING_TARGETS.reduce((sum, target) => sum + Math.min(target.target, workoutsForWeeklyTarget(weekWorkouts, target.key).length), 0);
 
-  els.totalWorkouts.textContent = workouts.length;
-  els.totalWorkoutsMeta.textContent = workouts.length === 1 ? "1 sessie opgeslagen" : `${workouts.length} sessies opgeslagen`;
-  els.totalDuration.textContent = formatDuration(totalDuration);
-  els.avgLoad.textContent = workouts.length ? Math.round(totalLoad / workouts.length) : "0";
-  els.focusSport.textContent = focusSport ? sportLabels[focusSport[0]] : "-";
-  els.focusSportMeta.textContent = focusSport ? `${focusSport[1]} sessies` : "Meest getrainde sport";
+  els.totalWorkouts.textContent = `${weekStats.sessions}/${targetTotal}`;
+  els.totalWorkoutsMeta.textContent = `${formatPeriodChange(weekStats.sessions, previousWeekStats.sessions)} · ${formatWeekRange(weekStart, weekEnd)}`;
+  els.totalDuration.textContent = formatDuration(Math.round(weekStats.durationMin));
+  els.totalDuration.nextElementSibling.textContent = `${formatPeriodChange(weekStats.durationMin, previousWeekStats.durationMin)} · maand ${formatDuration(Math.round(monthStats.durationMin))}`;
+  els.avgLoad.textContent = Math.round(weekStats.load);
+  els.avgLoad.nextElementSibling.textContent = `${formatPeriodChange(weekStats.load, previousWeekStats.load)} · maand ${Math.round(monthStats.load)}`;
+  els.focusSport.textContent = `${completedTargets}/${targetTotal}`;
+  els.focusSportMeta.textContent = `${Math.round((completedTargets / targetTotal) * 100)}% van je vaste week`;
 
   if (!latest) {
     els.latestTitle.textContent = "Nog geen workout";
     els.latestWorkout.innerHTML = `<p class="empty-state">Voeg je eerste training toe om het dashboard te vullen.</p>`;
   } else {
+    const family = workoutAnalysisFamily(latest);
     els.latestTitle.textContent = latest.title;
     const latestRows = [
       ["Datum", formatDate(latest.date), true],
@@ -554,10 +659,14 @@ function renderDashboard() {
       ["Notitie", latest.notes],
     ];
     els.latestWorkout.innerHTML = `
-      <details class="inline-collapsible" open>
+      <div class="dashboard-latest-recap">
+        <strong>${formatDuration(numberOrZero(latest.durationMin))}</strong>
+        <span>${sportLabels[latest.sport] || "Sport"} · ${escapeHtml(latest.workoutType || family)} · ${paceForWorkout(latest)} · HR ${validHr(latest.avgHr) || "-"}</span>
+      </div>
+      <details class="inline-collapsible">
         <summary>
           <span>Details laatste training</span>
-          <b>${formatDuration(numberOrZero(latest.durationMin))}</b>
+          <b>Openen</b>
         </summary>
         <div class="detail-list">
           ${latestRows.map(([label, value, required]) => optionalDetailRow(label, value, required)).join("")}
@@ -566,8 +675,65 @@ function renderDashboard() {
     `;
   }
 
-  renderSportDistribution(workouts, totalDuration);
+  renderWeeklyPlan(weekWorkouts);
+  renderRacePhase(monthStats, previousMonthStats);
   renderDashboardLoadSummary(workouts);
+}
+
+function formatWeekRange(start, end) {
+  const actualEnd = addDays(end, -1);
+  const formatter = new Intl.DateTimeFormat("nl-NL", { day: "2-digit", month: "short" });
+  return `${formatter.format(start)} - ${formatter.format(actualEnd)}`;
+}
+
+function workoutsForWeeklyTarget(workouts, targetKey) {
+  return workouts.filter((workout) => {
+    const family = workoutAnalysisFamily(workout);
+    const title = String(workout.title || "").toLowerCase();
+    if (targetKey === "running") return workout.sport === "running" && family !== "hyrox";
+    if (targetKey === "cycling") return workout.sport === "cycling" || /bike|fiets|ride/.test(title) || hasErgComponent(workout, "bike_erg");
+    if (targetKey === "strength") return workout.sport === "strength" || family === "strength";
+    if (targetKey === "hyrox") return family === "hyrox";
+    return false;
+  });
+}
+
+function renderWeeklyPlan(weekWorkouts) {
+  if (!els.weeklyPlan) return;
+  const items = WEEKLY_TRAINING_TARGETS.map((target) => {
+    const matches = workoutsForWeeklyTarget(weekWorkouts, target.key);
+    const done = matches.length;
+    const percentage = Math.min(100, Math.round((done / target.target) * 100));
+    return `
+      <div class="week-target-card ${done >= target.target ? "is-complete" : ""}">
+        <div>
+          <span>${escapeHtml(target.label)}</span>
+          <strong>${done}/${target.target}</strong>
+        </div>
+        <div class="week-target-track" aria-hidden="true"><span style="width: ${percentage}%"></span></div>
+        <small>${matches.slice(0, 2).map((workout) => escapeHtml(workout.title)).join(" · ") || "Nog open"}</small>
+      </div>
+    `;
+  }).join("");
+  els.weeklyPlan.innerHTML = `
+    <div class="week-target-grid">${items}</div>
+  `;
+}
+
+function renderRacePhase(monthStats, previousMonthStats) {
+  if (!els.racePhase) return;
+  els.racePhase.innerHTML = `
+    <div>
+      <span>Huidige focus</span>
+      <strong>Build / basis</strong>
+      <small>Race datum en faseplanning staan nog niet vast in de app.</small>
+    </div>
+    <div>
+      <span>Maandvolume</span>
+      <strong>${formatDuration(Math.round(monthStats.durationMin))}</strong>
+      <small>${formatPeriodChange(monthStats.durationMin, previousMonthStats.durationMin)}</small>
+    </div>
+  `;
 }
 
 function renderDashboardLoadSummary(workouts) {
@@ -1213,7 +1379,7 @@ function renderIntensityDataQualityPanel(quality, kind) {
 }
 
 function intensityDataQualitySummary(kind, sessions, incomplete) {
-  const unknown = sessions.filter((session) => (session.workout.intervals || []).some((interval) => interval.rawPayload?.metricUnavailable)).length;
+  const unknown = sessions.filter((session) => analysisLapsForWorkout(session.workout).some((interval) => interval.rawPayload?.metricUnavailable)).length;
   const usable = sessions.filter(intensitySessionIsUsable).length;
   const total = sessions.length + incomplete.length;
   const reasons = uniqueValues(incomplete
@@ -1579,7 +1745,7 @@ function workoutAnalysisSnapshot(workout) {
 
 function analysisQualityForWorkout(workout, family = workoutAnalysisFamily(workout)) {
   const reasons = [];
-  const intervals = workout.intervals || [];
+  const intervals = analysisLapsForWorkout(workout);
   const workIntervals = family === "vo2max"
     ? intensityWorkIntervals(workout, "vo2")
     : family === "threshold"
@@ -1647,8 +1813,14 @@ function analysisQualityForWorkout(workout, family = workoutAnalysisFamily(worko
 
 function workoutAnalysisFamily(workout) {
   const override = String(workout.rawPayload?.reviewContext?.overrideAnalysisFamily || "").toLowerCase();
-  if (override && override !== "excluded") return override;
   if (override === "excluded" || isWorkoutExcludedFromAnalysis(workout)) return "general";
+
+  const route = getWorkoutAnalysisRoute(workout);
+  if (route.analysisRoute === ANALYSIS_ROUTES.Z2_RUN) return "z2";
+  if (route.family === "vo2") return "vo2max";
+  if (route.family === "threshold") return "threshold";
+  if (route.family === "race") return "race";
+  if (override) return override;
 
   const title = String(workout.title || "").toLowerCase();
   const type = String(workout.workoutType || "").toLowerCase();
@@ -1736,8 +1908,9 @@ function workoutSessionRpe(workout) {
 function analysisConfidence(workout, family = workoutAnalysisFamily(workout)) {
   const hasDuration = Boolean(numberOrZero(workout.durationMin));
   const hasHr = Boolean(validHr(workout.avgHr));
-  const hasPace = Boolean(paceSecondsPerKm(workout) || (workout.intervals || []).some((interval) => secondsPerKmForInterval(interval)));
-  const hasIntervals = Boolean((workout.intervals || []).length);
+  const analysisLaps = analysisLapsForWorkout(workout);
+  const hasPace = Boolean(paceSecondsPerKm(workout) || analysisLaps.some((interval) => secondsPerKmForInterval(interval)));
+  const hasIntervals = Boolean(analysisLaps.length);
   const knownFamily = family !== "general";
 
   if (hasDuration && knownFamily && (hasHr || hasPace) && (family === "z2" || hasIntervals || family === "strength")) return "hoog";
@@ -1809,54 +1982,15 @@ function loadStatusTitle(summary) {
 }
 
 function vo2SessionMetrics(workout) {
-  const intervals = intensityWorkIntervals(workout, "vo2");
-  const rows = intensityIntervalMetricRows(workout, "vo2");
-  const paceValues = intervals.map((interval) => secondsPerKmForInterval(interval)).filter(Boolean);
-  const distanceMeters = intervals.reduce((sum, interval) => sum + numberOrZero(interval.distanceMeters), 0);
-  const durationSeconds = intervals.reduce((sum, interval) => sum + numberOrZero(interval.durationSeconds), 0);
-  const firstPace = paceValues[0] || 0;
-  const lastPace = paceValues[paceValues.length - 1] || 0;
-  const decaySeconds = firstPace && lastPace ? lastPace - firstPace : 0;
-  const decayPct = firstPace && decaySeconds ? (decaySeconds / firstPace) * 100 : 0;
-
-  return {
-    reps: intervals.length,
-    durationSeconds,
-    distanceMeters,
-    avgPace: average(paceValues),
-    fastestPace: paceValues.length ? Math.min(...paceValues) : 0,
-    slowestPace: paceValues.length ? Math.max(...paceValues) : 0,
-    decaySeconds,
-    decayPct,
-    goodReps: intervals.filter((interval) => secondsPerKmForInterval(interval) && numberOrZero(interval.durationSeconds)).length,
-    rows,
-  };
+  return getVo2AnalysisMetrics(workout);
 }
 
 function thresholdSessionMetrics(workout) {
-  const intervals = intensityWorkIntervals(workout, "threshold");
-  const rows = intensityIntervalMetricRows(workout, "threshold");
-  const paceValues = intervals.map((interval) => secondsPerKmForInterval(interval)).filter(Boolean);
-  const distanceMeters = intervals.reduce((sum, interval) => sum + numberOrZero(interval.distanceMeters), 0);
-  const durationSeconds = intervals.reduce((sum, interval) => sum + numberOrZero(interval.durationSeconds), 0);
-  const avgPace = average(paceValues);
-  const paceSpread = paceValues.length ? Math.max(...paceValues) - Math.min(...paceValues) : 0;
-  const variationPct = avgPace ? (standardDeviation(paceValues) / avgPace) * 100 : 0;
-
-  return {
-    reps: intervals.length,
-    durationSeconds,
-    distanceMeters,
-    avgPace,
-    paceSpread,
-    variationPct,
-    goodBlocks: intervals.filter((interval) => secondsPerKmForInterval(interval) && numberOrZero(interval.durationSeconds)).length,
-    rows,
-  };
+  return getThresholdAnalysisMetrics(workout);
 }
 
 function intensityWorkIntervals(workout, kind = null) {
-  return (workout.intervals || []).filter((interval) => isIntensityWorkInterval(interval, kind));
+  return analysisLapsForWorkout(workout).filter((interval) => isIntensityWorkInterval(interval, kind));
 }
 
 function intensityIntervalMetricRows(workout, kind = null) {
@@ -1981,7 +2115,7 @@ function getZ2Groups() {
     {
       key: "run",
       label: "Z2 hardlopen",
-      workouts: z2Workouts.filter(isPureZ2RunWorkout),
+      workouts: sortedWorkouts().filter(isEligibleZ2Run),
     },
     {
       key: "bike",
@@ -2002,6 +2136,7 @@ function getZ2Groups() {
 }
 
 function isPureZ2RunWorkout(workout) {
+  // Legacy helper. Z2 Run analyse gebruikt nu data/analysisClassification.js als bron van waarheid.
   if (workout.sport !== "running") return false;
   if (z2Subtype(workout) !== "run") return false;
   if (["ski_erg", "row_erg", "bike_erg"].some((type) => hasErgComponent(workout, type))) return false;
@@ -2036,7 +2171,7 @@ function isZ2Workout(workout) {
   const category = String(workout.rawPayload?.reviewContext?.bulkCategory || "").toLowerCase();
   const structure = String(workout.rawPayload?.reviewContext?.structureText || "").toLowerCase();
   const haystack = `${title} ${type} ${goal} ${category} ${structure}`;
-  const hasZ2Lap = (workout.intervals || []).some((interval) => interval.effortGoal === "z2");
+  const hasZ2Lap = analysisLapsForWorkout(workout).some((interval) => interval.effortGoal === "z2");
   if (goal === "z2_under_overs" || category === "z2_under_overs" || category === "threshold_under_overs") {
     return false;
   }
@@ -2060,7 +2195,7 @@ function z2Subtype(workout) {
   const structure = String(workout.rawPayload?.reviewContext?.structureText || "").toLowerCase();
   const haystack = `${title} ${type} ${category} ${structure}`;
 
-  const hasErgLap = (workout.intervals || []).some((interval) => ["ski_erg", "row_erg", "bike_erg"].includes(interval.exerciseType));
+  const hasErgLap = analysisLapsForWorkout(workout).some((interval) => ["ski_erg", "row_erg", "bike_erg"].includes(interval.exerciseType));
 
   if (hasErgLap || category === "erg_z2" || type === "erg_z2" || /(erg|skierg|rowerg|ski erg|row erg|ski -> row -> bike)/.test(haystack)) {
     return "erg";
@@ -2084,7 +2219,7 @@ function hasErgComponent(workout, componentType) {
     row_erg: /(row|rowerg|row erg)/,
     bike_erg: /(bike|bikeerg|bike erg|fiets)/,
   };
-  return (workout.intervals || []).some((interval) => interval.exerciseType === componentType && !isTransitionInterval(interval))
+  return analysisLapsForWorkout(workout).some((interval) => interval.exerciseType === componentType && !isTransitionInterval(interval))
     || Boolean(componentPatterns[componentType]?.test(haystack));
 }
 
@@ -2522,6 +2657,7 @@ function renderZ2Group(group) {
         </div>
       </div>
       ${renderZ2ProgressCards(group, currentStats, previousStats)}
+      ${group.key === "run" ? renderZ2ReferenceComparison() : ""}
       ${renderZ2TestZoneCard(group.key, currentStats, workouts)}
       ${renderZ2DataQualityPanel(group.key, sourceWorkouts)}
       ${renderZ2ErgComparisonPanel(group.key, sourceWorkouts)}
@@ -3264,7 +3400,7 @@ function renderZ2ProgressCards(group, currentStats, previousStats) {
   return `
     <div class="z2-progress-grid">
       <article class="z2-progress-card ${verdict.tone}">
-        <span>Progressie</span>
+        <span>Progressie tussen kalenderperiodes</span>
         <strong>${verdict.title}</strong>
         <small>${verdict.detail}</small>
       </article>
@@ -3382,7 +3518,7 @@ function renderZ2ErgComparisonPanel(groupKey, workouts) {
 
 function collectZ2ComponentLaps(workouts, componentType) {
   return workouts
-    .flatMap((workout) => (workout.intervals || [])
+    .flatMap((workout) => analysisLapsForWorkout(workout)
       .filter((interval) => interval.exerciseType === componentType && isZ2AnalysisWorkInterval(interval))
       .map((interval) => z2ComponentLapFromInterval(workout, interval, componentType)))
     .filter(Boolean)
@@ -3609,7 +3745,7 @@ function ergComponentStats(workouts = []) {
 
   workouts.forEach((workout) => {
     const workoutTypes = new Set();
-    (workout.intervals || []).forEach((interval) => {
+    analysisLapsForWorkout(workout).forEach((interval) => {
       const type = interval.exerciseType;
       if (!base[type] || !isZ2AnalysisWorkInterval(interval)) return;
 
@@ -4577,14 +4713,14 @@ function isEmptyDisplayValue(value) {
 }
 
 function renderIntervalComparison(selected, previous) {
-  const intervals = selected.intervals || [];
+  const intervals = analysisLapsForWorkout(selected);
 
   if (!intervals.length) {
     els.intervalComparison.innerHTML = `<p class="empty-state">Deze training heeft nog geen intervalblokken. Voeg bij een 5x1km-training de losse kilometers toe om blok voor blok te vergelijken.</p>`;
     return;
   }
 
-  const previousWithIntervals = previous.filter((workout) => workout.intervals?.length);
+  const previousWithIntervals = previous.filter((workout) => analysisLapsForWorkout(workout).length);
   els.intervalComparison.innerHTML = `
     <div class="interval-table">
       <div class="interval-table-row interval-table-head">
@@ -4631,7 +4767,7 @@ function renderIntervalComparison(selected, previous) {
 function matchingPreviousIntervals(interval, index, previousWithIntervals) {
   if (interval.exerciseType || interval.effortGoal) {
     return previousWithIntervals
-      .flatMap((workout) => workout.intervals || [])
+      .flatMap((workout) => analysisLapsForWorkout(workout))
       .filter((candidate) => {
         if (interval.exerciseType && candidate.exerciseType !== interval.exerciseType) return false;
         if (interval.effortGoal && candidate.effortGoal !== interval.effortGoal) return false;
@@ -4650,7 +4786,7 @@ function matchingPreviousIntervals(interval, index, previousWithIntervals) {
   }
 
   return previousWithIntervals
-    .map((workout) => workout.intervals[index])
+    .map((workout) => analysisLapsForWorkout(workout)[index])
     .filter(Boolean);
 }
 
@@ -4740,7 +4876,11 @@ function renderWorkoutDetail() {
     return;
   }
 
-  const z2Group = getZ2Groups().find((group) => group.workouts.some((workout) => workout.id === selected.id));
+  const route = getWorkoutAnalysisRoute(selected);
+  const isZ2Route = route.analysisRoute === ANALYSIS_ROUTES.Z2_RUN;
+  const z2Group = isZ2Route
+    ? getZ2Groups().find((group) => group.workouts.some((workout) => workout.id === selected.id))
+    : null;
   const family = workoutAnalysisFamily(selected);
   els.workoutDetailContent.innerHTML = `
     <section class="workout-detail-hero">
@@ -4758,17 +4898,753 @@ function renderWorkoutDetail() {
 
     ${shouldShowSourceDetection(selected) ? renderSourceDetection(selected) : ""}
 
+    ${renderWorkoutRuntimeDebugProbe(selected, route)}
     ${renderWorkoutDetailMetrics(selected)}
     ${renderWorkoutDetailStreamRefreshPanel(selected)}
-    ${renderRunPaceHrStreamAnalysis(selected)}
+    ${isZ2Route ? renderRunPaceHrStreamAnalysis(selected) : ""}
+    ${renderWorkoutLapSourceDebug(selected)}
+    ${renderWorkoutAnalysisRouteDebug(route)}
+    ${renderWorkoutComparabilityDebug(selected)}
+    ${renderRunningProgressSummaryDebug(selected)}
+    ${renderPerformanceEvidenceDebug(selected)}
+    ${renderQualifiedPerformanceDebug(selected)}
+    ${renderRouteSpecificAnalysis(selected, route)}
 
-    ${renderWorkoutLongTermComparison(selected, z2Group, family)}
+    ${isZ2Route ? renderWorkoutLongTermComparison(selected, z2Group, family) : ""}
     ${family === "strength" ? "" : renderWorkoutAnalysisModel(selected)}
     ${z2Group ? renderZ2SelectedWorkoutDetail(z2Group, z2Group.workouts, selected) : ""}
     ${renderWorkoutDetailReviewPanel(selected)}
     ${shouldShowWorkoutSegments(selected) ? renderWorkoutDetailSegments(selected) : ""}
     ${selected.notes ? `<section class="workout-detail-note"><strong>Notitie</strong><p>${escapeHtml(selected.notes)}</p></section>` : ""}
   `;
+}
+
+function renderWorkoutRuntimeDebugProbe(workout, route) {
+  if (route.analysisRoute !== ANALYSIS_ROUTES.THRESHOLD_TIME_REPEATS) return "";
+
+  const blocks = getAnalysisBlocks(workout, route);
+  const effectiveLaps = getEffectiveAnalysisLaps(workout, route);
+  const thresholdMetrics = getThresholdAnalysisMetrics(workout, route);
+  const payload = {
+    workout: {
+      id: workout.id,
+      date: workout.date,
+      title: workout.title,
+    },
+    route: {
+      family: route.family,
+      subtype: route.subtype,
+      structure: route.structure,
+      workDuration: route.workDuration,
+      reps: route.reps,
+      analysisRoute: route.analysisRoute,
+      lapSource: route.lapSource,
+    },
+    routeReasons: route.reasons,
+    reconstructedWorkBlocks: blocks.workBlocks.map((block) => ({
+      blockIndex: block.blockIndex,
+      durationSeconds: Math.round(block.durationSeconds || 0),
+      distanceMeters: Math.round(block.distanceMeters || 0),
+      avgPaceSecPerKm: Math.round(block.avgPaceSecPerKm || 0),
+      sourceLapIndexes: block.sourceLapIndexes,
+    })),
+    reconstructedRecoveryBlocks: blocks.recoveryBlocks.map((block) => ({
+      blockIndex: block.blockIndex,
+      durationSeconds: Math.round(block.durationSeconds || 0),
+      distanceMeters: Math.round(block.distanceMeters || 0),
+      avgPaceSecPerKm: Math.round(block.avgPaceSecPerKm || 0),
+      sourceLapIndexes: block.sourceLapIndexes,
+    })),
+    effectiveLapRoles: effectiveLaps.map((lap) => ({
+      lap: lap.intervalIndex,
+      role: lap.effectiveAnalysisRole || lap.analysisRole || "unknown",
+      durationSeconds: Math.round(lap.durationSeconds || 0),
+      distanceMeters: Math.round(lap.distanceMeters || 0),
+      paceSecPerKm: Math.round(secondsPerKmForInterval(lap) || secondsPerKmFromPaceText(lap.avgPace) || 0),
+    })),
+    thresholdMetrics: {
+      reps: thresholdMetrics.reps,
+      durationSeconds: Math.round(thresholdMetrics.durationSeconds || 0),
+      distanceMeters: Math.round(thresholdMetrics.distanceMeters || 0),
+      avgWorkPace: Math.round(thresholdMetrics.avgWorkPace || 0),
+      fastestPace: Math.round(thresholdMetrics.fastestPace || 0),
+      slowestPace: Math.round(thresholdMetrics.slowestPace || 0),
+      avgWorkHr: thresholdMetrics.avgWorkHr ? Math.round(thresholdMetrics.avgWorkHr) : null,
+      recoveryCount: thresholdMetrics.recoveryCount,
+      avgRecoveryDuration: thresholdMetrics.avgRecoveryDuration ? Math.round(thresholdMetrics.avgRecoveryDuration) : null,
+      reconstructedWorkBlocks: thresholdMetrics.reconstructedWorkBlocks.length,
+    },
+  };
+
+  setTimeout(() => console.info("[TrainingIQ threshold_time_repeats runtime debug]", payload), 0);
+  return "";
+}
+
+function renderRouteSpecificAnalysis(workout, route) {
+  if (route.analysisRoute === ANALYSIS_ROUTES.VO2_DISTANCE_REPEATS) {
+    return renderVo2RouteAnalysis(workout, route);
+  }
+
+  if (
+    route.analysisRoute === ANALYSIS_ROUTES.THRESHOLD_DISTANCE_REPEATS
+    || route.analysisRoute === ANALYSIS_ROUTES.THRESHOLD_TIME_REPEATS
+  ) {
+    return renderThresholdRoutePreparation(workout, route);
+  }
+
+  if (route.analysisRoute === ANALYSIS_ROUTES.RACE_RUN) {
+    return `
+      <section class="workout-detail-section">
+        <div class="workout-detail-section-header">
+          <div>
+            <strong>Race analyse</strong>
+            <span>Deze workout wordt als race behandeld en niet als Z2-training.</span>
+          </div>
+        </div>
+      </section>
+    `;
+  }
+
+  return "";
+}
+
+function renderVo2RouteAnalysis(workout, route) {
+  const metrics = getVo2AnalysisMetrics(workout, route);
+  const decayLabel = metrics.decayPct === null
+    ? "-"
+    : `${formatSignedPace(metrics.decaySeconds || 0)} (${metrics.decayPct.toFixed(1)}%)`;
+  return `
+    <section class="workout-detail-section">
+      <div class="workout-detail-section-header">
+        <div>
+          <strong>VO2 analyse</strong>
+          <span>Alleen werkblokken uit de gekozen lapbron. Geen Z2-vergelijking of totale workoutpace.</span>
+        </div>
+      </div>
+      <div class="z2-detail-grid">
+        <div class="z2-progress-card">
+          <span>Intervaltype</span>
+          <strong>${route.workDistance ? `${metrics.reps || route.reps || 0} × ${Math.round(route.workDistance)}m` : "Distance repeats"}</strong>
+          <small>${metrics.recoveryCount ? `${metrics.recoveryCount} herstel-lap(s) · gem. ${formatSeconds(Math.round(metrics.avgRecoveryDuration || 0))}` : "Geen recoveryduur beschikbaar"}</small>
+        </div>
+        <div class="z2-progress-card">
+          <span>Gem. work pace</span>
+          <strong>${formatPacePerKm(metrics.avgWorkPace)}</strong>
+          <small>Totale werktijd gedeeld door totale werkafstand.</small>
+        </div>
+        <div class="z2-progress-card">
+          <span>Snelste rep</span>
+          <strong>${formatPacePerKm(metrics.fastestPace)}</strong>
+          <small>Alleen gemeten werkblokken.</small>
+        </div>
+        <div class="z2-progress-card">
+          <span>Langzaamste rep</span>
+          <strong>${formatPacePerKm(metrics.slowestPace)}</strong>
+          <small>Alleen gemeten werkblokken.</small>
+        </div>
+        <div class="z2-progress-card ${metrics.decayPct > 5 ? "is-warning" : ""}">
+          <span>Verval</span>
+          <strong>${decayLabel}</strong>
+          <small>Eerste derde versus laatste derde van work-laps.</small>
+        </div>
+        <div class="z2-progress-card">
+          <span>Gem. HR work</span>
+          <strong>${metrics.avgWorkHr ? `${Math.round(metrics.avgWorkHr)} bpm` : "-"}</strong>
+          <small>HR is ondersteunend bij VO2.</small>
+        </div>
+      </div>
+    </section>
+  `;
+}
+
+function renderThresholdRoutePreparation(workout, route) {
+  const metrics = getThresholdAnalysisMetrics(workout, route);
+  const intervalType = route.structure === "time_repeats"
+    ? `${metrics.reps || route.reps || 0} × ${formatSeconds(route.workDuration)}`
+    : `${metrics.reps || route.reps || 0} × ${Math.round(route.workDistance || 0)}m`;
+  const decayLabel = metrics.decayPct === null
+    ? "-"
+    : `${formatSignedPace(metrics.decaySeconds || 0)} (${metrics.decayPct.toFixed(1)}%)`;
+  return `
+    <section class="workout-detail-section">
+      <div class="workout-detail-section-header">
+        <div>
+          <strong>Threshold analyse</strong>
+          <span>Route staat klaar: alleen werkblokken worden gebruikt. Historische vergelijking komt later.</span>
+        </div>
+      </div>
+      <div class="z2-detail-grid">
+        <div class="z2-progress-card">
+          <span>Intervaltype</span>
+          <strong>${intervalType}</strong>
+          <small>${metrics.recoveryCount ? `${metrics.recoveryCount} herstel-lap(s) · gem. ${formatSeconds(Math.round(metrics.avgRecoveryDuration || 0))}` : "Geen recoveryduur beschikbaar"}</small>
+        </div>
+        <div class="z2-progress-card">
+          <span>Threshold werktijd</span>
+          <strong>${formatSeconds(Math.round(metrics.durationSeconds || 0))}</strong>
+          <small>Som van alle work-laps.</small>
+        </div>
+        <div class="z2-progress-card">
+          <span>Gem. threshold pace</span>
+          <strong>${formatPacePerKm(metrics.avgWorkPace)}</strong>
+          <small>Alleen werkblokken, geen warming-up/herstel/cooling-down.</small>
+        </div>
+        <div class="z2-progress-card">
+          <span>Snelste blok</span>
+          <strong>${formatPacePerKm(metrics.fastestPace)}</strong>
+          <small>Alleen gelabelde work-laps.</small>
+        </div>
+        <div class="z2-progress-card">
+          <span>Langzaamste blok</span>
+          <strong>${formatPacePerKm(metrics.slowestPace)}</strong>
+          <small>Alleen gelabelde work-laps.</small>
+        </div>
+        <div class="z2-progress-card">
+          <span>Gem. HR work</span>
+          <strong>${metrics.avgWorkHr ? `${Math.round(metrics.avgWorkHr)} bpm` : "-"}</strong>
+          <small>HR is ondersteunend; pace blijft leidend.</small>
+        </div>
+        <div class="z2-progress-card ${metrics.decayPct > 5 ? "is-warning" : ""}">
+          <span>Verval</span>
+          <strong>${decayLabel}</strong>
+          <small>Eerste derde versus laatste derde van work-laps.</small>
+        </div>
+      </div>
+    </section>
+  `;
+}
+
+function renderWorkoutAnalysisRouteDebug(route) {
+  if (!route) return "";
+  const rows = [
+    ["Family", route.family || "-"],
+    ["Subtype", route.subtype || "-"],
+    ["Structure", route.structure || "-"],
+    ["Work distance", route.workDistance ? `${Math.round(route.workDistance)} m` : "-"],
+    ["Work duration", route.workDuration ? formatSeconds(route.workDuration) : "-"],
+    ["Reps", route.reps || "-"],
+    ["Recovery", route.recovery ? formatSeconds(route.recovery) : "-"],
+    ["Analysis route", route.analysisRoute],
+    ["Lap source", analysisLapSourceLabel(route.lapSource)],
+    ["Redenen", route.reasons.join(", ") || "-"],
+  ];
+
+  return `
+    <section class="workout-detail-section">
+      <div class="workout-detail-section-header">
+        <div>
+          <strong>Analysis Route</strong>
+          <span>Centrale routing die bepaalt welke analysekaart deze workout krijgt.</span>
+        </div>
+      </div>
+      <div class="workout-detail-table">
+        ${rows.map(([label, value]) => `
+          <div class="workout-detail-row">
+            <span>${escapeHtml(label)}</span>
+            <strong>${escapeHtml(String(value))}</strong>
+          </div>
+        `).join("")}
+      </div>
+    </section>
+  `;
+}
+
+function renderWorkoutComparabilityDebug(selectedWorkout) {
+  const selectedRoute = getWorkoutAnalysisRoute(selectedWorkout);
+  if (selectedRoute.analysisRoute === ANALYSIS_ROUTES.Z2_RUN) {
+    return `<section class="workout-detail-section">${renderZ2PeriodProgressDebug(selectedWorkout)}</section>`;
+  }
+
+  const historical = getHistoricalComparableWorkouts(selectedWorkout, state.workouts);
+  const progress = getIntervalProgress(selectedWorkout, state.workouts);
+  const periodProgress = getIntervalPeriodProgress(selectedWorkout, state.workouts);
+  const candidates = state.workouts.filter((workout) => workout.id !== selectedWorkout.id);
+  const checked = candidates.length;
+  const comparisons = candidates.map((candidate) => {
+    const comparability = getWorkoutComparability(selectedWorkout, candidate);
+    return {
+      candidate,
+      route: getWorkoutAnalysisRoute(candidate),
+      comparability,
+    };
+  });
+  const matches = comparisons
+    .filter(({ comparability }) => comparability.level === "exact" || comparability.level === "similar")
+    .sort((a, b) => {
+      const levelOrder = { exact: 0, similar: 1 };
+      const levelDiff = levelOrder[a.comparability.level] - levelOrder[b.comparability.level];
+      if (levelDiff) return levelDiff;
+      return new Date(b.candidate.date || 0) - new Date(a.candidate.date || 0);
+    });
+  const exactCount = matches.filter(({ comparability }) => comparability.level === "exact").length;
+  const similarCount = matches.filter(({ comparability }) => comparability.level === "similar").length;
+  const visibleMatches = matches.slice(0, 10);
+
+  return `
+    <section class="workout-detail-section">
+      <div class="workout-detail-section-header">
+        <div>
+          <strong>Comparability debug</strong>
+          <span>Tijdelijke validatie met reeds geladen workouts.</span>
+        </div>
+      </div>
+      <div class="workout-detail-table">
+        <div class="workout-detail-row">
+          <span>Aantal workouts gecontroleerd</span>
+          <strong>${checked}</strong>
+        </div>
+        <div class="workout-detail-row">
+          <span>Exact comparable</span>
+          <strong>${exactCount}</strong>
+        </div>
+        <div class="workout-detail-row">
+          <span>Similar comparable</span>
+          <strong>${similarCount}</strong>
+        </div>
+      </div>
+      ${visibleMatches.length ? `
+        <div class="z2-workout-table">
+          ${visibleMatches.map(({ candidate, route, comparability }) => `
+            <button class="z2-workout-row" type="button" data-workout-id="${candidate.id}">
+              <span>
+                <strong>${escapeHtml(candidate.title || "Workout")}</strong>
+                <small>${formatDate(candidate.date)} · ${escapeHtml(route.family || "-")} · ${escapeHtml(route.analysisRoute || "-")}</small>
+                <small>${escapeHtml(route.structure || "-")} · ${escapeHtml(formatComparabilityStructureValue(route))} · ${route.reps || "-"} reps</small>
+                <small>key: ${escapeHtml(comparability.key || "-")}</small>
+                <small>reasons: ${escapeHtml(comparability.reasons.join(", ") || "-")}</small>
+              </span>
+              <strong>${escapeHtml(comparability.level)}</strong>
+            </button>
+          `).join("")}
+        </div>
+      ` : `<p class="empty-state">Geen structureel vergelijkbare workouts gevonden.</p>`}
+      <div class="workout-detail-section-header">
+        <div>
+          <strong>Historical comparable workouts</strong>
+          <span>Lookback: 6 maanden · Checked: ${historical.counts.checked} · Exact: ${historical.counts.exact} · Similar: ${historical.counts.similar}</span>
+        </div>
+      </div>
+      ${renderHistoricalComparabilityGroup("Exact", historical.exact.slice(0, 5))}
+      ${renderHistoricalComparabilityGroup("Similar", historical.similar.slice(0, 5))}
+      ${renderIntervalProgressDebug(progress)}
+      ${renderIntervalPeriodProgressDebug(periodProgress)}
+      ${renderZ2PeriodProgressDebug(selectedWorkout)}
+    </section>
+  `;
+}
+
+function renderIntervalProgressDebug(progress = {}) {
+  return `
+    <div class="workout-detail-section-header">
+      <div>
+        <strong>Progress debug</strong>
+        <span>Alleen exact vergelijkbare historical workouts; maximaal laatste 3 als baseline.</span>
+      </div>
+    </div>
+    <div class="workout-detail-table">
+      <div class="workout-detail-row">
+        <span>Route</span>
+        <strong>${escapeHtml(progress.route || "-")}</strong>
+      </div>
+      <div class="workout-detail-row">
+        <span>Comparison key</span>
+        <strong>${escapeHtml(progress.comparisonKey || "-")}</strong>
+      </div>
+      <div class="workout-detail-row">
+        <span>Exact historical workouts</span>
+        <strong>${progress.historical?.availableExact || 0}</strong>
+      </div>
+      <div class="workout-detail-row">
+        <span>Baseline sessions used</span>
+        <strong>${progress.historical?.baselineSessionsUsed || 0}</strong>
+      </div>
+      <div class="workout-detail-row">
+        <span>Status</span>
+        <strong>${escapeHtml(progress.status || "-")}</strong>
+      </div>
+      ${renderProgressMetricRow("Average work pace", formatProgressPaceMetric(progress.metrics?.avgWorkPace))}
+      ${renderProgressMetricRow("Average work HR", formatProgressHrMetric(progress.metrics?.avgWorkHr))}
+      ${renderProgressMetricRow("Pace decay", formatProgressDecayMetric(progress.metrics?.paceDecay))}
+      ${renderProgressBaselineDebug(progress.debug?.baselineWorkouts || [])}
+    </div>
+  `;
+}
+
+function renderProgressMetricRow(label, value) {
+  return `
+    <div class="workout-detail-row">
+      <span>${escapeHtml(label)}</span>
+      <strong>${escapeHtml(value)}</strong>
+    </div>
+  `;
+}
+
+function formatProgressPaceMetric(metric = {}) {
+  if (metric.status !== "available") {
+    return metric.selectedSecPerKm ? `${formatPacePerKm(metric.selectedSecPerKm)} · baseline -` : "-";
+  }
+  return `${formatPacePerKm(metric.selectedSecPerKm)} vs ${formatPacePerKm(metric.baselineSecPerKm)} · ${formatSignedPace(metric.deltaSecPerKm)} (${metric.deltaPercent.toFixed(1)}%)`;
+}
+
+function formatProgressHrMetric(metric = {}) {
+  if (metric.status !== "available") {
+    return metric.selectedBpm ? `${Math.round(metric.selectedBpm)} bpm · baseline -` : "-";
+  }
+  const delta = Math.round(metric.deltaBpm);
+  return `${Math.round(metric.selectedBpm)} bpm vs ${Math.round(metric.baselineBpm)} bpm · ${delta > 0 ? "+" : ""}${delta} bpm`;
+}
+
+function formatProgressDecayMetric(metric = {}) {
+  if (metric.status !== "available") {
+    return Number.isFinite(metric.selectedPercent) ? `${formatProgressPercent(metric.selectedPercent)} · baseline -` : "-";
+  }
+  return `${formatProgressPercent(metric.selectedPercent)} vs ${formatProgressPercent(metric.baselinePercent)} · ${formatProgressSignedNumber(metric.deltaPercentagePoints)} pp`;
+}
+
+function renderProgressBaselineDebug(items = []) {
+  if (!items.length) return "";
+  return items.slice(0, 3).map((item, index) => `
+    <div class="workout-detail-row">
+      <span>Baseline ${index + 1}</span>
+      <strong>${escapeHtml(formatProgressBaselineDebugItem(item))}</strong>
+    </div>
+  `).join("");
+}
+
+function formatProgressBaselineDebugItem(item = {}) {
+  const avgHr = item.avgWorkHr ? `${Math.round(item.avgWorkHr)} bpm` : "-";
+  const decay = Number.isFinite(item.decayPct) ? `${item.decayPct.toFixed(3)}%` : "-";
+  return `${formatDate(item.date)} · ${item.title || "Workout"} · HR ${avgHr} · HR laps ${item.workLapsWithAvgHr || 0}/${item.workLapCount || 0} · decay ${decay}`;
+}
+
+function formatProgressPercent(value, decimals = 1) {
+  return `${formatProgressSignedNumber(value, decimals, false)}%`;
+}
+
+function formatProgressSignedNumber(value, decimals = 1, showPlus = true) {
+  const rounded = Number(Number(value).toFixed(decimals));
+  const normalized = Object.is(rounded, -0) ? 0 : rounded;
+  const prefix = showPlus && normalized > 0 ? "+" : "";
+  return `${prefix}${normalized.toFixed(decimals)}`;
+}
+
+function renderIntervalPeriodProgressDebug(periodProgress = {}) {
+  return `
+    <div class="workout-detail-section-header">
+      <div>
+        <strong>Period progress debug</strong>
+        <span>Exact dezelfde structuur, chronologisch binnen 6 maanden t/m geselecteerde workout.</span>
+      </div>
+    </div>
+    <div class="workout-detail-table">
+      <div class="workout-detail-row">
+        <span>Comparison key</span>
+        <strong>${escapeHtml(periodProgress.comparisonKey || "-")}</strong>
+      </div>
+      <div class="workout-detail-row">
+        <span>Periode</span>
+        <strong>${escapeHtml(formatPeriodProgressRange(periodProgress.period))}</strong>
+      </div>
+      <div class="workout-detail-row">
+        <span>Totaal exacte sessies</span>
+        <strong>${periodProgress.sessions?.length || 0}</strong>
+      </div>
+      <div class="workout-detail-row">
+        <span>Status</span>
+        <strong>${escapeHtml(periodProgress.status || "-")}</strong>
+      </div>
+      <div class="workout-detail-row">
+        <span>Baseline</span>
+        <strong>${escapeHtml(formatPeriodProgressWorkoutDates(periodProgress, "baseline"))}</strong>
+      </div>
+      <div class="workout-detail-row">
+        <span>Recent</span>
+        <strong>${escapeHtml(formatPeriodProgressWorkoutDates(periodProgress, "recent"))}</strong>
+      </div>
+      ${renderProgressMetricRow("Average work pace", formatPeriodProgressPaceMetric(periodProgress.metrics?.avgWorkPace))}
+      ${renderProgressMetricRow("Average work HR", formatPeriodProgressHrMetric(periodProgress.metrics?.avgWorkHr))}
+      ${renderProgressMetricRow("Pace decay", formatPeriodProgressDecayMetric(periodProgress.metrics?.paceDecay))}
+      ${renderProgressMetricRow("Sessiereeks", formatPeriodProgressSessionSeries(periodProgress.sessions || []))}
+    </div>
+  `;
+}
+
+function formatPeriodProgressRange(period = {}) {
+  if (!period.startDate || !period.endDate) return "-";
+  return `${formatDate(period.startDate)} t/m ${formatDate(period.endDate)} · ${period.lookbackDays || 183} dagen`;
+}
+
+function formatPeriodProgressWorkoutDates(periodProgress = {}, groupKey) {
+  const ids = periodProgress.groups?.[groupKey]?.workoutIds || [];
+  const sessionsById = new Map((periodProgress.sessions || []).map((session) => [session.id, session]));
+  const dates = ids.map((id) => sessionsById.get(id)?.date).filter(Boolean);
+  return dates.length ? dates.map(formatDate).join(", ") : "-";
+}
+
+function formatPeriodProgressPaceMetric(metric = {}) {
+  if (metric.status !== "available") return `Unavailable · baseline n=${metric.baselineSampleCount || 0} · recent n=${metric.recentSampleCount || 0}`;
+  return `Baseline: ${formatPacePerKm(metric.baselineSecPerKm)} (n=${metric.baselineSampleCount}) · Recent: ${formatPacePerKm(metric.recentSecPerKm)} (n=${metric.recentSampleCount}) · Delta: ${formatSignedPace(metric.deltaSecPerKm)} (${formatProgressPercent(metric.deltaPercent)})`;
+}
+
+function formatPeriodProgressHrMetric(metric = {}) {
+  if (metric.status !== "available") return `Unavailable · baseline HR n=${metric.baselineSampleCount || 0} · recent HR n=${metric.recentSampleCount || 0}`;
+  const delta = Math.round(metric.deltaBpm);
+  return `Baseline: ${Math.round(metric.baselineBpm)} bpm (n=${metric.baselineSampleCount}) · Recent: ${Math.round(metric.recentBpm)} bpm (n=${metric.recentSampleCount}) · Delta: ${delta > 0 ? "+" : ""}${delta} bpm`;
+}
+
+function formatPeriodProgressDecayMetric(metric = {}) {
+  if (metric.status !== "available") return `Unavailable · baseline n=${metric.baselineSampleCount || 0} · recent n=${metric.recentSampleCount || 0}`;
+  return `Baseline: ${formatProgressPercent(metric.baselinePercent)} (n=${metric.baselineSampleCount}) · Recent: ${formatProgressPercent(metric.recentPercent)} (n=${metric.recentSampleCount}) · Delta: ${formatProgressSignedNumber(metric.deltaPercentagePoints)} pp`;
+}
+
+function formatPeriodProgressSessionSeries(sessions = []) {
+  if (!sessions.length) return "-";
+  return sessions.map((session) => {
+    const pace = session.avgWorkPace ? formatPacePerKm(session.avgWorkPace) : "-";
+    const hr = session.avgWorkHr ? Math.round(session.avgWorkHr) : "-";
+    const decay = Number.isFinite(session.paceDecay) ? formatProgressPercent(session.paceDecay) : "-";
+    return `${formatDate(session.date)} - ${pace} - HR ${hr} - decay ${decay}`;
+  }).join(" | ");
+}
+
+function renderQualifiedPerformanceDebug(workout) {
+  const observations = getWorkoutPerformanceObservations(workout);
+  return `<section class="workout-detail-section">
+    <div class="workout-detail-section-header"><strong>Qualified Performance Debug</strong></div>
+    <div class="workout-detail-table">
+      ${renderProgressMetricRow("Qualified observations", String(observations.length))}
+      ${observations.map((p) => renderProgressMetricRow(p.qualification,
+        `${p.distanceMeters} m · ${p.durationSeconds} s · ${formatPacePerKm(p.paceSecondsPerKm)} · Maximality: ${p.maximality} · Source: ${p.source} · Quality: ${p.dataQuality.status} · Eligible CS: ${p.eligibleFor.criticalSpeed ? "yes" : "no"} · Eligible race performance: ${p.eligibleFor.racePerformance ? "yes" : "no"} · Reasons: ${p.reasons.join(", ") || "-"}`)).join("")}
+    </div></section>`;
+}
+
+function renderPerformanceEvidenceDebug(workout) {
+  const evidence = getWorkoutPerformanceEvidence(workout);
+  if (!evidence.length) return "";
+  return `<section class="workout-detail-section">
+    <div class="workout-detail-section-header"><strong>Performance Intelligence Evidence Debug</strong></div>
+    <div class="workout-detail-table">${evidence.map((item) => {
+      const value = item.status !== "available" ? "Unavailable" : item.unit === "s/km"
+        ? formatPacePerKm(item.value) : `${item.value} ${item.unit}`;
+      return renderProgressMetricRow(getMetricDefinition(item.metricId).label,
+        `${value} · Domain: ${item.domain} · Measurement type: ${item.measurementType} · Source: ${item.source} · Source family: ${item.sourceFamily} · Formula: ${item.formulaId ?? "-"} · Version: ${item.metricVersion} · Data quality: ${item.dataQuality.status} (${item.dataQuality.reasons.join(", ") || "-"}) · Comparability: ${item.comparability?.key ?? "-"} (${item.comparability?.level ?? "-"}) · Status: ${item.status}`);
+    }).join("")}</div></section>`;
+}
+
+function renderRunningProgressSummaryDebug(selectedWorkout) {
+  const summary = getRunningProgressSummary(selectedWorkout, state.workouts);
+  const value = (number, kind) => {
+    if (!Number.isFinite(number)) return "Unavailable";
+    if (kind === "pace") return formatPacePerKm(number);
+    if (kind === "hr") return `${Math.round(number)} bpm`;
+    if (kind === "efficiency") return number.toFixed(4);
+    return formatProgressPercent(number);
+  };
+  return `<section class="workout-detail-section">
+    <div class="workout-detail-section-header"><strong>Running progress summary debug</strong></div>
+    ${Object.entries(summary.domains).map(([name, domain]) => {
+      const rows = name === "z2"
+        ? [["Pace", domain.pace, "pace"], ["HR", domain.avgHr, "hr"], ["Efficiency", domain.efficiency, "efficiency"], ["Decoupling", domain.decoupling, "percent"]]
+        : [["Avg work pace", domain.avgWorkPace, "pace"], ["Avg work HR", domain.avgWorkHr, "hr"], ["Pace decay", domain.paceDecay, "percent"]];
+      const structure = domain.structure === "time_repeats"
+        ? `${domain.reps} x ${formatSeconds(domain.workDuration)}`
+        : domain.structure === "distance_repeats" ? `${domain.reps} x ${domain.workDistance}m` : domain.structure;
+      return `<div class="workout-detail-table">
+        ${renderProgressMetricRow(name.toUpperCase(), domain.status)}
+        ${domain.endpoint ? renderProgressMetricRow("Endpoint / route / structure", `${domain.endpoint.date} · ${domain.route} · ${structure}`) : renderProgressMetricRow("Reason", domain.reason)}
+        ${renderProgressMetricRow("Sessions", String(domain.comparableSessions ?? domain.totalExactSessions ?? 0))}
+        ${domain.comparisonKey ? renderProgressMetricRow("Comparison key", domain.comparisonKey) : ""}
+        ${rows.map(([label, metric = {}, kind]) => {
+          const delta = kind === "pace" ? metric.deltaSecPerKm : kind === "hr" ? metric.deltaBpm : kind === "efficiency" ? metric.delta : metric.deltaPercentagePoints;
+          const deltaText = !Number.isFinite(delta) ? "Unavailable" : kind === "pace" ? formatSignedPace(delta) : `${formatProgressSignedNumber(delta, kind === "efficiency" ? 4 : 1)}${kind === "percent" ? " pp" : kind === "hr" ? " bpm" : ""}`;
+          return renderProgressMetricRow(label, `${value(metric.baseline, kind)} (n=${metric.baselineN ?? 0}) -> ${value(metric.recent, kind)} (n=${metric.recentN ?? 0}) · Delta: ${deltaText}`);
+        }).join("")}
+      </div>`;
+    }).join("")}
+  </section>`;
+}
+
+function renderZ2ReferenceComparison() {
+  const references = sortedWorkouts().filter((workout) => (
+    getWorkoutAnalysisRoute(workout).analysisRoute === ANALYSIS_ROUTES.Z2_RUN
+  ));
+  const selected = references.find((workout) => workout.id === state.selectedWorkoutId) || references[0];
+  if (!selected) return "";
+
+  return `
+    <div class="z2-controls">
+      <label>
+        Referentieworkout
+        <select data-z2-reference>
+          ${references.map((workout) => `
+            <option value="${escapeHtml(workout.id)}"${workout.id === selected.id ? " selected" : ""}>
+              ${escapeHtml(`${formatDate(workout.date)} · ${workout.title} · ${formatDuration(workout.durationMin)}`)}
+            </option>
+          `).join("")}
+        </select>
+      </label>
+      <button type="button" data-z2-open-reference data-workout-id="${escapeHtml(selected.id)}">Workoutdetail openen</button>
+    </div>
+    <section class="workout-detail-section">${renderZ2PeriodProgressDebug(selected)}</section>
+  `;
+}
+
+function renderZ2PeriodProgressDebug(selectedWorkout) {
+  const progress = getZ2PeriodProgress(selectedWorkout, state.workouts);
+  if (progress.route !== ANALYSIS_ROUTES.Z2_RUN) return "";
+
+  return `
+    <div class="workout-detail-section-header">
+      <div>
+        <strong>Z2-periodevergelijking</strong>
+        <span>${escapeHtml(selectedWorkout.title || "Workout")} · ${formatDate(selectedWorkout.date)} · oudste tegenover nieuwste vergelijkbare Z2-runs</span>
+      </div>
+    </div>
+    <div class="workout-detail-table">
+      <div class="workout-detail-row">
+        <span>Geselecteerde duur</span>
+        <strong>${escapeHtml(formatZ2DurationRange(progress.durationComparison))}</strong>
+      </div>
+      <div class="workout-detail-row">
+        <span>Zoekvenster (inclusief grenzen)</span>
+        <strong>${escapeHtml(formatPeriodProgressRange(progress.period))}</strong>
+      </div>
+      <div class="workout-detail-row">
+        <span>Vergelijkbare Z2-runs</span>
+        <strong>${progress.sessions?.length || 0}</strong>
+      </div>
+      <div class="workout-detail-row">
+        <span>Status</span>
+        <strong>${escapeHtml(progress.status || "-")}</strong>
+      </div>
+      <div class="workout-detail-row">
+        <span>Baseline</span>
+        <strong>${escapeHtml(formatPeriodProgressWorkoutDates(progress, "baseline"))}</strong>
+      </div>
+      <div class="workout-detail-row">
+        <span>Recent</span>
+        <strong>${escapeHtml(formatPeriodProgressWorkoutDates(progress, "recent"))}</strong>
+      </div>
+      ${renderProgressMetricRow("Pace", formatZ2PeriodPaceMetric(progress.metrics?.avgPace))}
+      ${renderProgressMetricRow("Average HR", formatZ2PeriodHrMetric(progress.metrics?.avgHr))}
+      ${renderProgressMetricRow("Efficiency", formatZ2PeriodEfficiencyMetric(progress.metrics?.efficiency))}
+      ${renderProgressMetricRow("Decoupling", formatZ2PeriodDecouplingMetric(progress.metrics?.decoupling))}
+      ${renderZ2PeriodDecouplingGroup("Baseline decoupling details", progress, "baseline")}
+      ${renderZ2PeriodDecouplingGroup("Recent decoupling details", progress, "recent")}
+      ${renderProgressMetricRow("Sessiereeks", formatZ2PeriodSessionSeries(progress.sessions || []))}
+    </div>
+  `;
+}
+
+function formatZ2DurationRange(durationComparison = {}) {
+  const selected = formatDuration(Math.round((durationComparison.selectedDurationSec || 0) / 60));
+  const min = formatDuration(Math.round((durationComparison.minDurationSec || 0) / 60));
+  const max = formatDuration(Math.round((durationComparison.maxDurationSec || 0) / 60));
+  return `${selected} · toegestaan ${min}-${max} (${durationComparison.tolerancePct || 20}%)`;
+}
+
+function formatZ2PeriodPaceMetric(metric = {}) {
+  if (metric.status !== "available") return `Unavailable · baseline n=${metric.baselineSampleCount || 0} · recent n=${metric.recentSampleCount || 0}`;
+  return `Baseline: ${formatPacePerKm(metric.baselineSecPerKm)} (n=${metric.baselineSampleCount}) · Recent: ${formatPacePerKm(metric.recentSecPerKm)} (n=${metric.recentSampleCount}) · Delta: ${formatSignedPace(metric.deltaSecPerKm)} (${formatProgressPercent(metric.deltaPercent)})`;
+}
+
+function formatZ2PeriodHrMetric(metric = {}) {
+  if (metric.status !== "available") return `Unavailable · baseline HR n=${metric.baselineSampleCount || 0} · recent HR n=${metric.recentSampleCount || 0}`;
+  const delta = Math.round(metric.deltaBpm);
+  return `Baseline: ${Math.round(metric.baselineBpm)} bpm (n=${metric.baselineSampleCount}) · Recent: ${Math.round(metric.recentBpm)} bpm (n=${metric.recentSampleCount}) · Delta: ${delta > 0 ? "+" : ""}${delta} bpm`;
+}
+
+function formatZ2PeriodEfficiencyMetric(metric = {}) {
+  if (metric.status !== "available") return `Unavailable · baseline n=${metric.baselineSampleCount || 0} · recent n=${metric.recentSampleCount || 0}`;
+  return `Baseline: ${metric.baseline.toFixed(4)} (n=${metric.baselineSampleCount}) · Recent: ${metric.recent.toFixed(4)} (n=${metric.recentSampleCount}) · Delta: ${formatProgressSignedNumber(metric.delta, 4)} (${formatProgressPercent(metric.deltaPercent)})`;
+}
+
+function formatZ2PeriodDecouplingMetric(metric = {}) {
+  if (metric.status !== "available") {
+    const baseline = Number.isFinite(metric.baselinePercent) ? formatProgressPercent(metric.baselinePercent) : "Unavailable";
+    const recent = Number.isFinite(metric.recentPercent) ? formatProgressPercent(metric.recentPercent) : "Unavailable";
+    return `Baseline: ${baseline} (n=${metric.baselineSampleCount || 0}) · Recent: ${recent} (n=${metric.recentSampleCount || 0}) · Delta: Unavailable`;
+  }
+  return `Baseline: ${formatProgressPercent(metric.baselinePercent)} (n=${metric.baselineSampleCount}) · Recent: ${formatProgressPercent(metric.recentPercent)} (n=${metric.recentSampleCount}) · Delta: ${formatProgressSignedNumber(metric.deltaPercentagePoints)} pp`;
+}
+
+function renderZ2PeriodDecouplingGroup(label, progress = {}, groupKey) {
+  const ids = progress.groups?.[groupKey]?.workoutIds || [];
+  if (!ids.length) return "";
+  const sessionsById = new Map((progress.sessions || []).map((session) => [session.id, session]));
+  return `
+    <div class="workout-detail-row">
+      <span>${escapeHtml(label)}</span>
+      <strong>${escapeHtml(ids.map((id) => formatZ2DecouplingDebugSession(sessionsById.get(id))).filter(Boolean).join(" | ") || "-")}</strong>
+    </div>
+  `;
+}
+
+function formatZ2DecouplingDebugSession(session = {}) {
+  if (!session) return "";
+  const debug = session.decouplingDebug || {};
+  const firstEfficiency = Number.isFinite(debug.firstHalfEfficiency) ? debug.firstHalfEfficiency.toFixed(4) : "-";
+  const secondEfficiency = Number.isFinite(debug.secondHalfEfficiency) ? debug.secondHalfEfficiency.toFixed(4) : "-";
+  const rawDecoupling = Number.isFinite(debug.decouplingPct) ? `${debug.decouplingPct.toFixed(3)}%` : "-";
+  return [
+    formatDate(session.date),
+    session.title || "Workout",
+    `duration ${formatSeconds(session.durationSec)}`,
+    `distance ${formatDistanceMeters(session.distanceM)}`,
+    `pace ${session.avgPaceSecPerKm ? formatPacePerKm(session.avgPaceSecPerKm) : "-"}`,
+    `HR ${session.avgHr ? Math.round(session.avgHr) : "-"}`,
+    `first efficiency ${firstEfficiency}`,
+    `second efficiency ${secondEfficiency}`,
+    `decoupling raw ${rawDecoupling}`,
+    `source ${debug.source || "-"}`,
+    `first half valid ${debug.firstHalfValidPoints || 0}`,
+    `second half valid ${debug.secondHalfValidPoints || 0}`,
+  ].join(" · ");
+}
+
+function formatDistanceMeters(distanceMeters) {
+  const meters = numberOrZero(distanceMeters);
+  if (!meters) return "-";
+  if (meters >= 1000) return `${(meters / 1000).toFixed(2)} km`;
+  return `${Math.round(meters)} m`;
+}
+
+function formatZ2PeriodSessionSeries(sessions = []) {
+  if (!sessions.length) return "-";
+  return sessions.map((session) => {
+    const duration = formatDuration(Math.round((session.durationSec || 0) / 60));
+    const pace = session.avgPaceSecPerKm ? formatPacePerKm(session.avgPaceSecPerKm) : "-";
+    const hr = session.avgHr ? Math.round(session.avgHr) : "-";
+    const efficiency = session.efficiency ? session.efficiency.toFixed(4) : "-";
+    const drift = Number.isFinite(session.decouplingPct) ? formatProgressPercent(session.decouplingPct) : "-";
+    return `${formatDate(session.date)} - ${duration} - ${pace} - HR ${hr} - eff ${efficiency} - drift ${drift}`;
+  }).join(" | ");
+}
+
+function renderHistoricalComparabilityGroup(label, matches = []) {
+  if (!matches.length) {
+    return `<p class="empty-state">${escapeHtml(label)}: geen historische matches.</p>`;
+  }
+
+  return `
+    <div class="z2-workout-table">
+      ${matches.map((match) => `
+        <button class="z2-workout-row" type="button" data-workout-id="${match.id}">
+          <span>
+            <strong>${escapeHtml(match.title || "Workout")}</strong>
+            <small>${formatDate(match.date)} · ${escapeHtml(match.structure || "-")} · ${escapeHtml(formatComparabilityStructureValue(match))} · ${match.reps || "-"} reps</small>
+          </span>
+          <strong>${escapeHtml(match.comparisonLevel)}</strong>
+        </button>
+      `).join("")}
+    </div>
+  `;
+}
+
+function formatComparabilityStructureValue(route = {}) {
+  if (route.workDistance) return `workDistance ${Math.round(route.workDistance)} m`;
+  if (route.workDuration) return `workDuration ${formatSeconds(route.workDuration)}`;
+  return "workDistance/workDuration -";
 }
 
 function renderWorkoutDetailReviewPanel(workout) {
@@ -4870,6 +5746,157 @@ function renderWorkoutDetailStreamRefreshPanel(workout) {
   `;
 }
 
+function renderWorkoutLapSourceDebug(workout) {
+  const route = getWorkoutAnalysisRoute(workout);
+  const roleSelection = getAnalysisLapRoles(workout, route);
+  const selection = roleSelection;
+  const effectiveLaps = getEffectiveAnalysisLaps(workout, route);
+  const metadata = selection.metadata || {};
+  const hasAnyLapSignal = metadata.intervalsIcuCount
+    || metadata.stravaLapCount
+    || metadata.automaticLapCount
+    || selection.laps.length;
+  if (!hasAnyLapSignal) return "";
+
+  const shownLaps = effectiveLaps.slice(0, 24);
+  const hiddenCount = Math.max(0, effectiveLaps.length - shownLaps.length);
+
+  return `
+    <section class="workout-detail-section">
+      <div class="workout-detail-section-header">
+        <div>
+          <strong>Lap-bron voor analyse</strong>
+          <span>TrainIQ kiest eerst Intervals.icu device/manual-kandidaten, daarna Strava-laps en pas daarna automatische splits.</span>
+        </div>
+      </div>
+      <div class="z2-detail-grid">
+        <article class="z2-progress-card ${selection.source === "intervals_icu_manual" ? "is-good" : ""}">
+          <span>Gekozen bron</span>
+          <strong>${escapeHtml(analysisLapSourceLabel(selection.source))}</strong>
+          <small>${effectiveLaps.length} lap(s) gebruikt voor analyse${metadata.selectedSourceArray ? ` · ${escapeHtml(metadata.selectedSourceArray)}` : ""}</small>
+        </article>
+        <article class="z2-progress-card">
+          <span>Intervals.icu</span>
+          <strong>${metadata.intervalsIcuManualCount || 0} handmatig</strong>
+          <small>${metadata.intervalsIcuCount || 0} totaal · ${metadata.intervalsIcuUnknownCount || 0} onbekend/auto · detail ${metadata.intervalsIcuDetailAvailable ? "ja" : "nee"}</small>
+        </article>
+        <article class="z2-progress-card">
+          <span>Manual zekerheid</span>
+          <strong>${escapeHtml(manualCertaintyLabel(metadata.manualCertainty))}</strong>
+          <small>${escapeHtml(metadata.intervalsIcuManualDetectionBasis || "Geen Intervals.icu manual bewijs gevonden.")}</small>
+        </article>
+        <article class="z2-progress-card">
+          <span>Strava</span>
+          <strong>${metadata.stravaLapCount || 0} lap(s)</strong>
+          <small>Fallback als Intervals.icu manual laps ontbreken.</small>
+        </article>
+        <article class="z2-progress-card">
+          <span>Automatisch</span>
+          <strong>${metadata.automaticLapCount || 0} split(s)</strong>
+          <small>Alleen laatste fallback.</small>
+        </article>
+      </div>
+      ${renderIntervalsIcuCandidateDebug(metadata)}
+      ${selection.reason ? `<p class="empty-state">${escapeHtml(selection.reason)}</p>` : ""}
+      ${shownLaps.length ? `
+        <div class="workout-detail-table">
+          <div class="workout-detail-row workout-detail-head">
+            <span>Lap</span>
+            <span>Bron</span>
+            <span>Analyse-rol</span>
+            <span>Tijd</span>
+            <span>Afstand</span>
+            <span>Pace</span>
+            <span>HR</span>
+          </div>
+          ${shownLaps.map((lap) => renderAnalysisLapSourceRow(lap)).join("")}
+        </div>
+        ${hiddenCount ? `<p class="z2-detail-note">+${hiddenCount} extra lap(s) niet getoond.</p>` : ""}
+      ` : ""}
+    </section>
+  `;
+}
+
+function manualCertaintyLabel(value) {
+  if (value === "explicit") return "Expliciet veld";
+  if (value === "source_array_unverified") return "Arraynaam, nog verifiëren";
+  if (value === "flag_or_legacy") return "Legacy marker, nog verifiëren";
+  return "Geen manual bewijs";
+}
+
+function sourceKindLabel(value) {
+  if (value === "intervals_icu_manual") return "manual/device kandidaat";
+  if (value === "automatic") return "automatisch/afgeleid";
+  return value || "onbekend";
+}
+
+function renderIntervalsIcuCandidateDebug(metadata = {}) {
+  const options = Array.isArray(metadata.intervalsIcuLapArrayOptions) ? metadata.intervalsIcuLapArrayOptions : [];
+  const rawStructure = metadata.intervalsIcuRawStructure || null;
+  if (!options.length && !rawStructure) return "";
+
+  const arrayRows = options.length ? `
+    <div class="workout-detail-table">
+      <div class="workout-detail-row workout-detail-head">
+        <span>Intervals.icu array</span>
+        <span>Aantal</span>
+        <span>Type</span>
+        <span>Manual basis</span>
+        <span>Velden</span>
+      </div>
+      ${options.map((option) => `
+        <div class="workout-detail-row">
+          <span>${escapeHtml(option.name || "-")}</span>
+          <span>${numberOrZero(option.count)}</span>
+          <span>${escapeHtml(sourceKindLabel(option.kind))}</span>
+          <span>${escapeHtml(option.manualEvidence || "-")}</span>
+          <span>${escapeHtml((option.sampleKeys || []).slice(0, 8).join(", ") || "-")}</span>
+        </div>
+      `).join("")}
+    </div>
+  ` : "";
+
+  const rawRows = rawStructure ? `
+    <p class="z2-detail-note">
+      Intervals.icu detail keys: ${escapeHtml((rawStructure.topLevelKeys || []).slice(0, 20).join(", ") || "-")}
+      ${Array.isArray(rawStructure.arrayFields) && rawStructure.arrayFields.length
+        ? ` · arrays: ${escapeHtml(rawStructure.arrayFields.map((field) => `${field.name}(${field.count})`).join(", "))}`
+        : ""}
+    </p>
+  ` : "";
+
+  return `
+    <details class="workout-detail-section lap-source-debug-detail">
+      <summary><strong>Raw lapstructuur debug</strong> <span>gesanitiseerde Intervals.icu velden</span></summary>
+      ${arrayRows}
+      ${rawRows}
+    </details>
+  `;
+}
+
+function renderAnalysisLapSourceRow(lap) {
+  const source = lap.rawPayload?.analysisLapSource || lap.rawPayload?.source || lap.rawPayload?.lapSource || "";
+  const pace = secondsPerKmForInterval(lap) || secondsPerKmFromPaceText(lap.avgPace);
+  const analysisRole = lap.effectiveAnalysisRole || lap.analysisRole || "unknown";
+  return `
+    <div class="workout-detail-row">
+      <span>${escapeHtml(lap.name || `Lap ${lap.intervalIndex || "-"}`)}</span>
+      <span>${escapeHtml(analysisLapSourceLabel(source))}</span>
+      <span>${escapeHtml(analysisRole)}</span>
+      <span>${lap.durationSeconds ? formatSeconds(lap.durationSeconds) : "-"}</span>
+      <span>${lap.distanceMeters ? `${Math.round(lap.distanceMeters)} m` : "-"}</span>
+      <span>${pace ? formatPacePerKm(pace) : escapeHtml(lap.avgPace || "-")}</span>
+      <span>${validHr(lap.avgHr) || "-"}${validHr(lap.maxHr) ? ` / ${validHr(lap.maxHr)}` : ""}</span>
+    </div>
+  `;
+}
+
+function secondsPerKmFromPaceText(value) {
+  const match = String(value || "").match(/(\d+):(\d{2})/);
+  if (!match) return 0;
+  return (Number(match[1]) * 60) + Number(match[2]);
+}
+
 function renderRunPaceHrStreamAnalysis(workout) {
   if (workout.sport !== "running") return "";
   const summary = workout.rawPayload?.stream_summary || workout.rawPayload?.streamSummary;
@@ -4890,8 +5917,8 @@ function renderRunPaceHrStreamAnalysis(workout) {
     <section class="workout-detail-section">
       <div class="workout-detail-section-header">
         <div>
-          <strong>Pace-HR verloop</strong>
-          <span>5-minutenblokken uit Strava-streams. Handig om easy Z2, under/overs, warmte en route-effect te herkennen.</span>
+          <strong>Streamanalyse per 5 minuten</strong>
+          <span>Geen echte laps: vaste blokken uit Strava-streams om easy Z2, under/overs, warmte en route-effect te herkennen.</span>
         </div>
       </div>
       <div class="z2-insight-grid">
@@ -5051,8 +6078,8 @@ function renderZ2WorkoutSixMonthComparison(workout, group) {
     <section class="workout-detail-section">
       <div class="workout-detail-section-header">
         <div>
-          <strong>Progressiecheck</strong>
-          <span>${escapeHtml(group.label)} · deze workout versus dezelfde trainingsgroep rond zes maanden geleden.</span>
+          <strong>Historische vergelijking rond zes maanden geleden</strong>
+          <span>${escapeHtml(group.label)} · deze workout versus sessies uit dezelfde trainingsgroep, van ${formatDate(start.toISOString().slice(0, 10))} tot ${formatDate(end.toISOString().slice(0, 10))} (einddatum exclusief). De selectie gebruikt geen duurtolerantie.</span>
         </div>
       </div>
       ${baselineStats.count ? `
@@ -5070,11 +6097,7 @@ function renderZ2WorkoutSixMonthComparison(workout, group) {
           <div class="z2-progress-card">
             <span>${baselineMetricLabel}</span>
             <strong>${metric.baseline}</strong>
-            <small>${baselineStats.count} vergelijkbare sessie(s)</small>
-          </div>
-          <div class="z2-progress-card">
-            <span>Vergelijkingsgroep</span>
-            <strong>${formatDate(start.toISOString().slice(0, 10))} - ${formatDate(end.toISOString().slice(0, 10))}</strong>
+            <small>${baselineStats.count} sessie(s) in het venster</small>
             <small>${metric.helper}</small>
           </div>
         </div>
@@ -5397,7 +6420,7 @@ function renderWorkoutDetailIntervalsContent(workout) {
         <span>Afstand</span>
         <span>Actie</span>
       </div>
-      ${intervals.map((interval) => renderWorkoutDetailIntervalRow(interval)).join("")}
+      ${intervals.map((interval) => renderWorkoutDetailIntervalRow(interval, workout)).join("")}
     </div>
   `;
 }
@@ -5437,9 +6460,10 @@ function renderWorkoutDetailBulkTools(workout) {
   `;
 }
 
-function renderWorkoutDetailIntervalRow(interval) {
+function renderWorkoutDetailIntervalRow(interval, workout = {}) {
   const isTransition = isTransitionInterval(interval);
   const metricUnavailable = Boolean(interval.rawPayload?.metricUnavailable);
+  const effectiveExerciseType = interval.exerciseType || (workout.sport === "running" ? "run" : "");
   const nameField = `
     <label>
       <span>Naam</span>
@@ -5450,7 +6474,7 @@ function renderWorkoutDetailIntervalRow(interval) {
     <label>
       <span>Onderdeel</span>
       <select class="detail-interval-input" data-detail-interval-field="exerciseType">
-        ${Object.entries(intervalExerciseTypeLabels).map(([value, label]) => `<option value="${value}" ${value === (interval.exerciseType || "") ? "selected" : ""}>${label}</option>`).join("")}
+        ${Object.entries(intervalExerciseTypeLabels).map(([value, label]) => `<option value="${value}" ${value === effectiveExerciseType ? "selected" : ""}>${label}</option>`).join("")}
       </select>
     </label>
   `;
@@ -5479,7 +6503,7 @@ function renderWorkoutDetailIntervalRow(interval) {
     </label>
   `;
   let outputField = "";
-  if (interval.exerciseType === "bike_erg") {
+  if (effectiveExerciseType === "bike_erg") {
     outputField = `
       <label>
         <span>Avg watt</span>
@@ -5487,7 +6511,7 @@ function renderWorkoutDetailIntervalRow(interval) {
       </label>
       <span><strong>${metricUnavailable ? "Geen data" : wattsForInterval(interval) ? `${wattsForInterval(interval)} W` : "-"}</strong><small>${interval.distanceMeters ? `${interval.distanceMeters} m` : "afstand -"}</small></span>
     `;
-  } else if (interval.exerciseType === "run") {
+  } else if (effectiveExerciseType === "run") {
     outputField = `
       <label>
         <span>Pace /km</span>
@@ -5638,6 +6662,7 @@ function renderQuality() {
   `).join("");
 
   renderZ2ErgDataGaps();
+  renderZ2RunClassificationCheck();
   renderVo2DataCheck();
   renderThresholdDataCheck();
   renderBulkCategorySuggestions();
@@ -5820,6 +6845,72 @@ function renderBulkCategorySuggestions() {
       </article>
     `)
     .join("");
+}
+
+function renderZ2RunClassificationCheck() {
+  if (!els.z2RunClassificationCheck) return;
+
+  const candidates = sortedWorkouts()
+    .filter(isZ2RunClassificationAuditCandidate)
+    .map((workout) => ({
+      workout,
+      classification: classifyWorkout(workout),
+    }));
+  const included = candidates.filter((item) => (
+    item.classification.family === "z2"
+    && item.classification.subtype === "run"
+    && item.classification.eligible
+  ));
+  const excluded = candidates.filter((item) => !included.includes(item));
+  const visible = [...excluded, ...included].slice(0, 80);
+
+  if (!candidates.length) {
+    els.z2RunClassificationCheck.innerHTML = `<p class="empty-state">Geen Z2 Run-kandidaten gevonden om te classificeren.</p>`;
+    return;
+  }
+
+  els.z2RunClassificationCheck.innerHTML = `
+    <div class="z2-gap-summary">
+      <strong>${included.length}/${candidates.length}</strong>
+      <span>Z2 Run-kandidaten tellen mee volgens de nieuwe centrale classifier.</span>
+    </div>
+    ${visible.map(({ workout, classification }) => {
+      const reasons = classification.reasons.length
+        ? classification.reasons
+        : ["included"];
+      const reasonSet = new Set(reasons);
+      return `
+        <article class="z2-gap-item ${classification.eligible ? "is-ready" : ""}" data-workout-id="${escapeHtml(workout.id)}">
+          <div>
+            <strong>${escapeHtml(workout.title || "Training zonder titel")}</strong>
+            <small>${formatDate(workout.date)} · ${sportLabels[workout.sport] || workout.sport || "-"} · ${workout.workoutType || "general"}</small>
+            <small>Classificatie: ${escapeHtml(classification.family || "-")}/${escapeHtml(classification.subtype || "-")} · eligible: ${classification.eligible ? "ja" : "nee"} · key: ${escapeHtml(classification.comparableKey || "-")}</small>
+          </div>
+          <ul>
+            ${reasons.map((reason) => `<li><code>${escapeHtml(reason)}</code>${reason === "included" ? " · Z2 Run analyse" : ` · ${escapeHtml(formatClassificationReason(reason))}`}</li>`).join("")}
+            ${classification.dataQuality.hasHr || reasonSet.has("missing_hr") ? "" : `<li><code>missing_hr</code> · ${escapeHtml(formatClassificationReason("missing_hr"))}</li>`}
+            ${classification.dataQuality.hasDuration || reasonSet.has("missing_duration") ? "" : `<li><code>missing_duration</code> · ${escapeHtml(formatClassificationReason("missing_duration"))}</li>`}
+          </ul>
+          <button class="ghost-button compact-button" type="button" data-quality-view>Openen</button>
+        </article>
+      `;
+    }).join("")}
+  `;
+}
+
+function isZ2RunClassificationAuditCandidate(workout) {
+  if (workout.sport !== "running") return false;
+  const context = workout.rawPayload?.reviewContext || {};
+  const haystack = [
+    workout.title,
+    workout.workoutType,
+    context.trainingGoal,
+    context.bulkCategory,
+    context.structureText,
+  ].map((value) => String(value || "").toLowerCase()).join(" ");
+  const classification = classifyWorkout(workout);
+  return classification.family === "z2"
+    || /(z2|zone 2|zone2|easy|recovery|herstel|duurloop|rustige duur|threshold|treshold|drempel|vo2|v02|hyrox|race|wedstrijd|over under|over-under|over\/under)/.test(haystack);
 }
 
 function renderZ2ErgDataGaps() {
@@ -6121,9 +7212,10 @@ function thresholdProfileForWorkout(workout, options = {}) {
     || category === "threshold"
     || type === "threshold"
     || explicitThresholdTitle;
+  const thresholdLapPattern = thresholdRunLapPattern(workout);
 
-  if (isZ2Workout(workout) || vo2ProfileForWorkout(workout)) return null;
-  if (titleLooksGenerated && !explicitThresholdTitle) return null;
+  if ((isZ2Workout(workout) && !thresholdLapPattern) || vo2ProfileForWorkout(workout)) return null;
+  if (titleLooksGenerated && !explicitThresholdTitle && !explicitThresholdContext && !thresholdLapPattern) return null;
   if (/hyrox|stations|wedstrijd|race|compromised|compromissed/.test(haystack) && !/(threshold|treshold|drempel|tempo|over under|over-under|over\/under)/.test(haystack)) return null;
   if (/(upper|lower|fullbody|full body|legday|kracht|strength|rehab)/.test(haystack) && !/(run|hardloop|interval|threshold|treshold|drempel|tempo)/.test(haystack)) return null;
 
@@ -6151,7 +7243,34 @@ function thresholdProfileForWorkout(workout, options = {}) {
     };
   }
 
+  if (thresholdLapPattern) {
+    return {
+      key: "threshold_lap_detected",
+      label: "Threshold op basis van laps",
+      helper: "Geen duidelijke titel/type, maar de gedrukte run-laps bevatten genoeg drempelpace om als threshold te analyseren.",
+    };
+  }
+
   return null;
+}
+
+function thresholdRunLapPattern(workout) {
+  if (workout?.sport !== "running") return false;
+  const intervals = analysisLapsForWorkout(workout).filter((interval) => !isTransitionInterval(interval));
+  if (!intervals.length) return false;
+
+  const thresholdIntervals = intervals.filter((interval) => {
+    const role = String(interval.lapRole || "work").toLowerCase();
+    if (["warmup", "cooldown", "recovery", "transition", "rest"].includes(role)) return false;
+    const pace = secondsPerKmForInterval(interval);
+    return pace >= 250 && pace <= 285;
+  });
+  const thresholdSeconds = thresholdIntervals.reduce((sum, interval) => sum + numberOrZero(interval.durationSeconds), 0);
+  const thresholdDistance = thresholdIntervals.reduce((sum, interval) => sum + numberOrZero(interval.distanceMeters), 0);
+
+  return thresholdIntervals.length >= 2
+    || thresholdSeconds >= 480
+    || thresholdDistance >= 1800;
 }
 
 function generatedWorkoutTitle(workout) {
@@ -6168,7 +7287,7 @@ function generatedWorkoutTitle(workout) {
 
 function vo2DataCheckReasons(workout) {
   const profile = vo2ProfileForWorkout(workout);
-  const intervals = (workout.intervals || []).filter((interval) => !isTransitionInterval(interval));
+  const intervals = analysisLapsForWorkout(workout).filter((interval) => !isTransitionInterval(interval));
   const workIntervals = intervals.filter((interval) => isVo2WorkInterval(interval));
   const reasons = [];
 
@@ -6205,7 +7324,7 @@ function vo2DataCheckReasons(workout) {
 }
 
 function thresholdDataCheckReasons(workout) {
-  const intervals = (workout.intervals || []).filter((interval) => !isTransitionInterval(interval));
+  const intervals = analysisLapsForWorkout(workout).filter((interval) => !isTransitionInterval(interval));
   const workIntervals = intervals.filter((interval) => isIntensityWorkInterval(interval, "threshold"));
   const reasons = [];
 
@@ -6249,10 +7368,11 @@ function vo2MatchedWorkBlocks(workIntervals, profile) {
 }
 
 function renderVo2LapPreview(workout) {
-  const intervals = (workout.intervals || []).slice(0, 10);
+  const analysisLaps = analysisLapsForWorkout(workout);
+  const intervals = analysisLaps.slice(0, 10);
   if (!intervals.length) return `<p class="z2-gap-laps-empty">Geen laps opgeslagen bij deze workout.</p>`;
 
-  const remaining = Math.max(0, (workout.intervals || []).length - intervals.length);
+  const remaining = Math.max(0, analysisLaps.length - intervals.length);
   return `
     <div class="z2-gap-laps" aria-label="VO2max laps in deze workout">
       ${intervals.map((interval) => `
@@ -6285,12 +7405,13 @@ function stravaActivityIdForWorkout(workout) {
 }
 
 function renderZ2GapLapPreview(workout) {
-  const intervals = (workout.intervals || []).slice(0, 8);
+  const analysisLaps = analysisLapsForWorkout(workout);
+  const intervals = analysisLaps.slice(0, 8);
   if (!intervals.length) {
     return `<p class="z2-gap-laps-empty">Geen laps opgeslagen bij deze workout.</p>`;
   }
 
-  const remaining = Math.max(0, (workout.intervals || []).length - intervals.length);
+  const remaining = Math.max(0, analysisLaps.length - intervals.length);
   return `
     <div class="z2-gap-laps" aria-label="Laps in deze workout">
       ${intervals.map((interval) => `
@@ -6381,7 +7502,7 @@ function expectedErgComponentsForWorkout(workout) {
 
 function z2ErgComponentReasons(workout, componentType) {
   const label = intervalExerciseTypeLabels[componentType] || componentType;
-  const intervals = (workout.intervals || []).filter((interval) => interval.exerciseType === componentType);
+  const intervals = analysisLapsForWorkout(workout).filter((interval) => interval.exerciseType === componentType);
   const workIntervals = intervals.filter(isZ2AnalysisWorkInterval);
   const reasons = [];
 
@@ -6441,7 +7562,7 @@ function lapHrQualitySummary(workout) {
     total: 0,
   };
 
-  (workout.intervals || [])
+  analysisLapsForWorkout(workout)
     .filter(isZ2AnalysisWorkInterval)
     .forEach((interval) => {
       const avgHr = validHr(interval.avgHr);
@@ -8801,6 +9922,7 @@ async function handleSupabaseSignOut() {
     setAuthGate(null);
     updateAuthStatus("Uitgelogd.", "idle");
     updateSupabaseStatus("Uitgelogd bij Supabase.", "idle");
+    renderProfile();
   } catch (error) {
     updateSupabaseStatus(explainAuthError(error), "error");
   }
@@ -8877,7 +9999,47 @@ function render() {
   renderAnalysis();
   renderWorkoutDetail();
   renderQuality();
+  renderProfile();
   renderCoach();
+}
+
+function renderProfile() {
+  if (!els.profileSummary) return;
+  const user = state.supabaseUser;
+  const email = user?.email || "Niet ingelogd";
+  const latestWorkout = sortedWorkouts()[0];
+  const cloudStatus = user
+    ? (state.cloudLoaded ? "Cloud actief" : "Ingelogd")
+    : "Niet ingelogd";
+  const cloudDetail = user
+    ? (state.cloudLoaded ? "Workouts zijn uit Supabase geladen." : "Login actief, cloud-data nog niet opgehaald.")
+    : "Log in om je persoonlijke cloud-data te gebruiken.";
+
+  if (els.profileStatusBadge) {
+    els.profileStatusBadge.textContent = cloudStatus;
+    els.profileStatusBadge.classList.toggle("is-ready", Boolean(user));
+  }
+
+  els.profileSummary.innerHTML = `
+    <div class="profile-avatar" aria-hidden="true">${escapeHtml((email[0] || "T").toUpperCase())}</div>
+    <div class="profile-kpi-grid">
+      <div>
+        <span>Account</span>
+        <strong>${escapeHtml(email)}</strong>
+        <small>${escapeHtml(cloudDetail)}</small>
+      </div>
+      <div>
+        <span>Workouts</span>
+        <strong>${state.workouts.length}</strong>
+        <small>${state.workouts.length === 1 ? "1 sessie geladen" : "sessies geladen"}</small>
+      </div>
+      <div>
+        <span>Laatste training</span>
+        <strong>${latestWorkout ? escapeHtml(formatDate(latestWorkout.date)) : "-"}</strong>
+        <small>${latestWorkout ? escapeHtml(latestWorkout.title) : "Nog geen workout"}</small>
+      </div>
+    </div>
+  `;
 }
 
 function renderCoach() {
@@ -8987,7 +10149,7 @@ function coachZ2Answer(question) {
   }
 
   return `
-    <p>Ik gebruik <strong>${referenceText}</strong> als referentie en pak echte/gedrukte laps waar die beschikbaar zijn.</p>
+    <p>Ik gebruik <strong>${referenceText}</strong> als referentie en pak de gekozen analyse-laps waar die beschikbaar zijn.</p>
     ${coachWorkoutTable(examples, group.key)}
     <p>${escapeHtml(z2CoachConclusion(examples, group.key))}</p>
   `;
@@ -9065,7 +10227,7 @@ function hasCoachZ2Component(workout, componentType) {
   const category = String(context.bulkCategory || "").toLowerCase();
   if (componentType === "bike_erg" && category === "bike_z2") return true;
   if (["ski_erg", "row_erg", "bike_erg"].includes(componentType) && category === "erg_z2") return true;
-  return (workout.intervals || []).some((interval) => (
+  return analysisLapsForWorkout(workout).some((interval) => (
     interval.exerciseType === componentType
     && !isTransitionInterval(interval)
     && ["", "z2", "recovery"].includes(String(interval.effortGoal || "").toLowerCase())
@@ -9115,12 +10277,12 @@ function coachWorkoutRow(workout, groupKey = "run") {
     hr: hr ? `${Math.round(hr)} bpm` : "-",
     drift: lapStats.hrDriftText,
     laps: lapStats.count,
-    source: lapStats.count ? "gedrukte laps" : "workout-totaal",
+    source: lapStats.count ? "analyse-laps" : "workout-totaal",
   };
 }
 
 function pressedLapStats(workout, groupKey = "run") {
-  const intervals = (workout.intervals || []).filter((interval) => {
+  const intervals = analysisLapsForWorkout(workout).filter((interval) => {
     if (isTransitionInterval(interval)) return false;
     const role = String(interval.lapRole || "work").toLowerCase();
     if (["warmup", "cooldown", "transition"].includes(role)) return false;
@@ -9184,7 +10346,7 @@ function z2CoachConclusion(rows, groupKey) {
   const metric = groupKey === "run" ? "pace" : groupKey === "bike" ? "wattage" : "/500m-tempo";
   return withDrift.length
     ? `De beste vergelijking is ${formatDate(first.date)} (${first.title}): vergelijkbare duur, ${metric} ${first.pace}, HR ${first.hr}, drift ${first.drift}.`
-    : `Ik vond vergelijkbare workouts, maar HR drift ontbreekt vaak omdat niet alle gedrukte laps hartslag hebben.`;
+    : `Ik vond vergelijkbare workouts, maar HR drift ontbreekt vaak omdat niet alle analyse-laps hartslag hebben.`;
 }
 
 function coachIntensityAnswer(kind) {
@@ -10078,6 +11240,7 @@ async function uploadImportedWorkouts(importedCount, importMessages = [], fileSu
 function setView(viewId) {
   els.views.forEach((view) => view.classList.toggle("is-visible", view.id === viewId));
   els.navItems.forEach((item) => item.classList.toggle("is-active", item.dataset.view === viewId));
+  if (viewId === "analysis" && state.analysisTab === "z2") renderZ2Analysis();
 }
 
 function bindEvents() {
@@ -10320,6 +11483,12 @@ function bindEvents() {
     }
   });
 
+  els.z2RunClassificationCheck?.addEventListener("click", (event) => {
+    if (event.target.closest("[data-quality-view]")) {
+      openQualityWorkoutAnalysis(event);
+    }
+  });
+
   els.vo2DataCheck?.addEventListener("click", (event) => {
     if (event.target.closest("[data-save-inline-avg-hr]")) {
       handleInlineAvgHrSave(event);
@@ -10413,6 +11582,14 @@ function bindEvents() {
   });
 
   els.z2Analysis.addEventListener("change", (event) => {
+    const reference = event.target.closest("[data-z2-reference]");
+    if (reference) {
+      state.selectedWorkoutId = reference.value;
+      renderZ2Analysis();
+      els.z2Analysis.querySelector("[data-z2-reference]")?.focus();
+      return;
+    }
+
     const toggle = event.target.closest("[data-z2-metric-toggle]");
     if (toggle) {
       state.z2VisibleMetrics[toggle.dataset.z2MetricToggle] = toggle.checked;
@@ -10451,7 +11628,7 @@ function bindEvents() {
       return;
     }
 
-    const row = event.target.closest(".z2-row[data-workout-id], .z2-erg-lap-row[data-workout-id]");
+    const row = event.target.closest("[data-z2-open-reference], .z2-row[data-workout-id], .z2-erg-lap-row[data-workout-id]");
     if (row && !event.target.closest("input, select, textarea")) {
       state.selectedWorkoutId = row.dataset.workoutId;
       state.workoutDetailReturnView = "analysis";
@@ -10552,6 +11729,14 @@ function bindEvents() {
 
   els.supabaseSignOutButton.addEventListener("click", () => {
     handleSupabaseSignOut();
+  });
+
+  els.profileSignOutButton?.addEventListener("click", () => {
+    handleSupabaseSignOut();
+  });
+
+  els.profileSyncButton?.addEventListener("click", () => {
+    handleSupabaseDownload();
   });
 
   els.supabaseUploadButton.addEventListener("click", () => {
