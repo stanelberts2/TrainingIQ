@@ -41,7 +41,7 @@ class Query{
  }
 }
 export function createClient(){
- return {from:table=>new Query(table),auth:{getUser:async()=>({data:{user},error:null}),getSession:async()=>({data:{session:null},error:null}),signOut:async()=>{user=null;return {error:null};}},functions:{invoke:async()=>({data:{},error:null})}};
+ return {from:table=>new Query(table),auth:{getUser:async()=>({data:{user},error:null}),getSession:async()=>({data:{session:null},error:null}),signOut:async()=>{user=null;return {error:null};}},functions:{invoke:async(name)=>({data:name==="garmin-connection-check"?{status:"connected",range:{startDate:"2026-11-24",endDate:"2026-11-30"},sources:[{name:"hrv",state:"data",count:7},{name:"sleep",state:"empty",count:0}]}:{},error:null})}};
 }
 `;
 const browser=await chromium.launch({headless:true});
@@ -109,6 +109,7 @@ try{
  await page.setViewportSize({width:390,height:844});await tab("plans");
  await page.locator(".v1-calendar").waitFor({state:"visible"});
  const calendar=await page.locator(".v1-calendar").boundingBox();assert.ok(calendar&&calendar.width<=390,"Calendar must fit mobile viewport");
+ await nav("data");await page.locator("#garminCheckButton").click();await page.waitForFunction(()=>document.querySelector("#garminStatus").textContent.includes("Garmin-sleutel geaccepteerd"));assert.match(await page.locator("#garminSources").textContent(),/HRV/);
  await nav("profile");await page.locator("#profileSignOutButton").click();await page.locator("body.is-auth-required").waitFor();
  assert.equal(await page.locator("#v1WorkspaceContent").textContent(),"");
  assert.deepEqual(errors,[]);
