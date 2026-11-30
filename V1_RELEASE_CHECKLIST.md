@@ -1,0 +1,29 @@
+# TrainingIQ V1 release checklist
+
+## Scope
+Preserve approved Z2 analysis and Strava synchronization. No new performance models or redesign.
+
+## Implemented in this branch
+- Logbook title/note search, type/date/sport filters, reset and counts.
+- Owner-scoped personal note and display type, separate from Strava workout metadata.
+- JSON workout export (not a full database backup).
+- Monthly planned sessions, phase selection, explicit linking to actual workouts and comparison of minutes/distance.
+- Goals/competition dates and countdown, manual PR management.
+- Knowledge entries with categories, source URL, summary, takeaways and context theme.
+- Existing UI classes, narrow-screen wrapping, confirmation for sample-data reset.
+- Unit tests for V1 helpers and non-deploying CI.
+
+## Release gates
+- Run npm ci, npm test and npm run build on CI; inspect results.
+- Test schema proposal in an isolated Supabase database; validate grants, ownership, cross-user FK rejection, duplicate-link rejection, and cascade behavior.
+- Validate signed-in CRUD, logout/account switching, mobile layouts, browser refresh and data export.
+- Verify manual note persists across a Strava reimport, and Z2 output is unchanged.
+- Only then apply additive schema to production, merge and verify Pages deployment.
+
+## Known limitations
+- Plan view is a month-filtered list, not a calendar grid. Weekly templates, automatic matching and recurring sessions are not implemented.
+- Goals and PRs are manually maintained. No automatic performance analytics.
+- Knowledge context themes are labels, not an AI retrieval engine.
+- Full backup/restore and measured performance improvements are not implemented.
+- Existing PWA and existing analysis/classification are retained.
+- SQL proposal is not applied; new tables are required before the new panels can be used.
