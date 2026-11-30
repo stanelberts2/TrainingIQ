@@ -1,6 +1,7 @@
 import { numberOrZero, sportLabels } from "./data/workoutModel.js";
 import {
   classifyWorkout,
+  Z2_RUN_HR_MAX,
   formatClassificationReason,
   isEligibleZ2Bike,
   isEligibleZ2Run,
@@ -93,7 +94,7 @@ const Z2_RUN_BASELINE = {
   paceFastSecPerKm: 327,
   paceSlowSecPerKm: 355,
   hrMin: 132,
-  hrMax: 150,
+  hrMax: Z2_RUN_HR_MAX,
   label: "Z2 testzone: 5:55-5:27/km bij 132-150 bpm",
 };
 const RUN_TEST_PROFILE = {
@@ -5699,7 +5700,12 @@ function renderWorkoutDetailReviewPanel(workout) {
 
 function renderWorkoutDetailDataCheckControls(workout) {
   const reviewContext = workout.rawPayload?.reviewContext || {};
-  const currentFamily = reviewContext.overrideAnalysisFamily || workoutAnalysisFamily(workout);
+  const classification = classifyWorkout(workout);
+  const showZ2HrConfirmation = reviewContext.z2HrConfirmed === true
+    || classification.reasons.includes("z2_hr_review");
+  const currentFamily = showZ2HrConfirmation
+    ? reviewContext.overrideAnalysisFamily || ""
+    : reviewContext.overrideAnalysisFamily || workoutAnalysisFamily(workout);
   const options = [
     ["", "Automatisch bepalen"],
     ["z2", "Z2"],
@@ -5729,6 +5735,10 @@ function renderWorkoutDetailDataCheckControls(workout) {
           ${options.map(([value, label]) => `<option value="${value}" ${currentFamily === value ? "selected" : ""}>${label}</option>`).join("")}
         </select>
       </label>
+      ${showZ2HrConfirmation ? `<label>
+        <span>Bevestig als Z2 ondanks hoge hartslag</span>
+        <input type="checkbox" data-detail-workout-field="z2HrConfirmed" ${reviewContext.z2HrConfirmed === true ? "checked" : ""} />
+      </label>` : ""}
       <button class="primary-button compact-button" type="button" data-detail-save-workout-context>Opslaan</button>
     </section>
   `;
@@ -9215,6 +9225,10 @@ async function handleWorkoutDetailContextSave(button) {
     ...((selected.rawPayload || {}).reviewContext || {}),
     updatedAt: now,
   };
+
+  const z2HrConfirmation = section.querySelector('[data-detail-workout-field="z2HrConfirmed"]');
+  if (z2HrConfirmation?.checked) reviewContext.z2HrConfirmed = true;
+  else if (z2HrConfirmation) delete reviewContext.z2HrConfirmed;
 
   if (analysisFamily) {
     reviewContext.overrideAnalysisFamily = analysisFamily;
