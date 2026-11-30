@@ -18,3 +18,4 @@ jobs:
       - run: node --check app.js && node --check data/v1Workspace.js
       - run: npm test
       - run: npm run build
+        if: always()

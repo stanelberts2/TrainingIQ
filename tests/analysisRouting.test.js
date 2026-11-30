@@ -104,7 +104,7 @@ function workout(overrides = {}) {
     rawPayload: { analysisLapSource: "strava", stravaLapId: `z2-var-${index + 1}` },
   }));
   const route = getWorkoutAnalysisRoute(workout({
-    title: "Easy duurloop",
+    title: "Easy long run",
     workoutType: "z2",
     durationMin: Math.round(durations.reduce((sum, duration) => sum + duration, 0) / 60),
     distanceKm: 7,

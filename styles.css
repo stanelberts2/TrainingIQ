@@ -3863,3 +3863,8 @@ label,
 #v1WorkspaceContent .summary-card {overflow-wrap:anywhere;}
 #v1WorkspaceContent input, #v1WorkspaceContent select, #v1WorkspaceContent textarea, #logbookFilters input, #logbookFilters select {max-width:100%; min-width:0;}
 #v1WorkoutNote, #v1WorkoutType {width:100%;}
+
+.v1-calendar {display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;margin-block:12px;}
+.v1-calendar>span {text-align:center;font-size:.8rem;}
+.v1-calendar .calendar-day {min-width:0;display:grid;justify-items:center;gap:2px;min-height:44px;}
+.v1-calendar .calendar-day small {font-size:.7rem;}

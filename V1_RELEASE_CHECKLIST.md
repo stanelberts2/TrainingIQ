@@ -7,8 +7,8 @@ Preserve approved Z2 analysis and Strava synchronization. No new performance mod
 - Logbook title/note search, type/date/sport filters, reset and counts.
 - Owner-scoped personal note and display type, separate from Strava workout metadata.
 - JSON workout export (not a full database backup).
-- Monthly planned sessions, phase selection, explicit linking to actual workouts and comparison of minutes/distance.
-- Goals/competition dates and countdown, manual PR management.
+- Calendar and weekly session copying, planned sessions, phase selection, explicit linking to actual workouts and comparison of minutes/distance.
+- Goals/competition dates, countdown, manual progress tracking and PR management.
 - Knowledge entries with categories, source URL, summary, takeaways and context theme.
 - Existing UI classes, narrow-screen wrapping, confirmation for sample-data reset.
 - Unit tests for V1 helpers and non-deploying CI.
@@ -21,7 +21,7 @@ Preserve approved Z2 analysis and Strava synchronization. No new performance mod
 - Only then apply additive schema to production, merge and verify Pages deployment.
 
 ## Known limitations
-- Plan view is a month-filtered list, not a calendar grid. Weekly templates, automatic matching and recurring sessions are not implemented.
+- Calendar supports week copying, not automatic recurring sessions or automatic completion matching.
 - Goals and PRs are manually maintained. No automatic performance analytics.
 - Knowledge context themes are labels, not an AI retrieval engine.
 - Full backup/restore and measured performance improvements are not implemented.

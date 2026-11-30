@@ -1,5 +1,6 @@
 -- TrainingIQ V1: additive schema proposal. Apply only after review and tests.
 begin;
+alter table public.training_goals add column if not exists current_value numeric;
 create table if not exists public.planned_sessions (
  id uuid primary key default gen_random_uuid(),
  user_id uuid not null references auth.users(id) on delete cascade,
