@@ -1,4 +1,4 @@
-import { localDateKey, daysUntil, plannedComparison, monthGrid, weekMonday, shiftDate, goalProgress, nextWeekCopies } from "./v1Helpers.js";
+import { localDateKey, daysUntil, plannedComparison, monthGrid, weekMonday, shiftDate, goalProgress, nextWeekCopies, suggestPlanMatches } from "./v1Helpers.js";
 
 const cfg = {
   plans: {table:"planned_sessions", title:"Training plannen", order:"session_date", fields:[
@@ -55,9 +55,11 @@ export function createV1Workspace({getWorkouts,getUser}) {
     const week=weekMonday(selectedDay||month+"-01"), weekEnd=shiftDate(week,7);
     const weekRows=rows.filter(r=>r.session_date>=week&&r.session_date<weekEnd);
     const calendar=tab==="plans"?'<label>Trainingsmaand<input type="month" id="v1Month" value="'+esc(month)+'"></label><div class="v1-calendar" aria-label="Trainingskalender">'+["Ma","Di","Wo","Do","Vr","Za","Zo"].map(d=>'<span>'+d+'</span>').join("")+monthGrid(month).map(date=>{const n=rows.filter(r=>r.session_date===date).length;return '<button type="button" class="calendar-day'+(date===selectedDay?' is-selected':'')+(date.startsWith(month)?'':' is-muted')+(n?' has-workout':'')+'" data-v1-day="'+date+'" aria-label="'+date+', '+n+' geplande trainingen" aria-pressed="'+(date===selectedDay)+'">'+Number(date.slice(-2))+(n?'<small>'+n+'</small>':'')+'</button>';}).join("")+'</div><p>'+esc(selectedDay||"Hele maand")+'</p><button class="ghost-button compact-button" type="button" data-v1-all-days>Hele maand</button><p>Week van '+esc(week)+' · '+weekRows.filter(r=>plannedComparison(r,getWorkouts()).workout).length+'/'+weekRows.length+' gekoppeld</p><button class="ghost-button compact-button" type="button" data-v1-copy-week '+(!weekRows.length?'disabled':'')+'>Kopieer deze week naar volgende week</button>':'';
+    const suggestions=tab==="plans"?suggestPlanMatches(rows,getWorkouts()).filter(m=>selectedDay?m.plan.session_date===selectedDay:m.plan.session_date.startsWith(month)):[];
+    const suggestedHTML=suggestions.length?'<div class="summary-card"><strong>Automatische koppelvoorstellen ('+suggestions.length+')</strong><span>Alleen eenduidige matches op datum, sport en geplande duur/afstand. Controleer en bevestig zelf.</span>'+suggestions.map(m=>'<div><span>'+esc(m.plan.title)+' → '+esc(m.workout.title)+' · '+esc(m.plan.session_date)+'</span><button type="button" class="ghost-button compact-button" data-v1-match="'+esc(m.plan.id)+'">Koppelen</button></div>').join("")+'</div>':'';
     const knowledgeFilter=tab==="knowledge"?'<label>Zoek in kennis<input id="v1KnowledgeQuery" type="search" value="'+esc(knowledgeQuery)+'"></label><label>Categorie<select id="v1KnowledgeCategory"><option value="">Alle categorieën</option>'+cfg.knowledge.fields.find(f=>f[0]==="category")[4].map(v=>'<option value="'+esc(v)+'"'+(v===knowledgeCategory?' selected':'')+'>'+esc(v)+'</option>').join("")+'</select></label>':'';
     document.querySelectorAll("[data-v1-tab]").forEach(b=>{b.classList.toggle("is-active",b.dataset.v1Tab===tab);b.setAttribute("aria-pressed",String(b.dataset.v1Tab===tab));});
-    root().innerHTML=calendar+knowledgeFilter+
+    root().innerHTML=calendar+suggestedHTML+knowledgeFilter+
       '<div class="detail-list" id="v1EntryList">'+(visible.map(card).join("")||'<p class="empty-state">Nog geen items.</p>')+'</div>'+
       '<h3>'+esc(edit?"Item bewerken":def.title)+'</h3><form id="v1EntryForm" class="workout-form">'+
       def.fields.map(f=>fieldHTML(f,edit||(tab==="plans"&&selectedDay?{session_date:selectedDay}:{}),getWorkouts())).join("")+
@@ -137,6 +139,19 @@ export function createV1Workspace({getWorkouts,getUser}) {
     root()?.addEventListener("change",e=>{if(e.target.id==="v1Month"&&e.target.value){month=e.target.value;selectedDay="";edit=null;paint();}if(e.target.id==="v1KnowledgeCategory"){knowledgeCategory=e.target.value;paint();}if(e.target.id==="v1KnowledgeQuery"){knowledgeQuery=e.target.value;paint();}});
     root()?.addEventListener("click",async e=>{
       if(busy)return;
+      const matchButton=e.target.closest("[data-v1-match]");
+      if(matchButton){
+        const match=suggestPlanMatches(rows,getWorkouts()).find(m=>String(m.plan.id)===matchButton.dataset.v1Match);
+        if(!match){status("Voorstel is niet meer beschikbaar.");return;}
+        busy=true;matchButton.disabled=true;
+        try{
+          const {c,uid}=await client();
+          const {data,error}=await c.from("planned_sessions").update({completed_workout_id:match.workout.id}).eq("id",match.plan.id).eq("user_id",uid).is("completed_workout_id",null).select("id").single();
+          if(error||!data)throw error||Error("Training is ondertussen gewijzigd.");
+          if(await refresh())status("Training gekoppeld.");
+        }catch(error){status("Niet gekoppeld: "+error.message);}finally{busy=false;matchButton.disabled=false;}
+        return;
+      }
       const day=e.target.closest("[data-v1-day]");
       if(day){selectedDay=day.dataset.v1Day;month=selectedDay.slice(0,7);edit=null;paint();return;}
       if(e.target.closest("[data-v1-all-days]")){selectedDay="";edit=null;paint();return;}

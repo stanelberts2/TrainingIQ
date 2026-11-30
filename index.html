@@ -702,5 +702,10 @@
     </aside>
 
     <script type="module" src="./app.js?v=pages-release-v1"></script>
+    <script>
+      if ("serviceWorker" in navigator && window.isSecureContext) {
+        window.addEventListener("load", () => navigator.serviceWorker.register("./sw.js").catch(error => console.warn("TrainingIQ service worker",error)));
+      }
+    </script>
   </body>
 </html>

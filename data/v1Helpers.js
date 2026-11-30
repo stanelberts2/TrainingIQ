@@ -60,3 +60,20 @@ export function nextWeekCopies(rows, selectedDate) {
     notes:r.notes||"", completed_workout_id:null
   })).filter(p=>!rows.some(r=>r.session_date===p.session_date&&r.title===p.title&&r.sport===p.sport));
 }
+
+// Only propose an unambiguous one-to-one same-day, same-sport match.
+// Never overwrite manual links or silently classify a workout as completed.
+export function suggestPlanMatches(plans, workouts, today=localDateKey()) {
+  const used=new Set(plans.filter(p=>p.completed_workout_id).map(p=>String(p.completed_workout_id)));
+  const remaining=plans.filter(p=>!p.completed_workout_id&&p.session_date<=today&&["running","cycling","strength","hyrox"].includes(p.sport));
+  const candidates=new Map();
+  for(const p of remaining){
+    const hits=workouts.filter(w=>w.id&&!used.has(String(w.id))&&w.date===p.session_date&&w.sport===p.sport&&Number(w.durationMin)>0&&
+      (p.duration_min==null||Number(p.duration_min)<=0||Math.abs(Number(w.durationMin)-Number(p.duration_min))<=Math.max(10,Number(p.duration_min)*0.25))&&
+      (p.distance_km==null||Number(p.distance_km)<=0||Number(w.distanceKm)>0&&Math.abs(Number(w.distanceKm)-Number(p.distance_km))<=Math.max(0.5,Number(p.distance_km)*0.25)));
+    candidates.set(p.id,hits);
+  }
+  const occurrences=new Map();
+  for(const hits of candidates.values())for(const w of hits)occurrences.set(String(w.id),(occurrences.get(String(w.id))||0)+1);
+  return remaining.flatMap(p=>{const hits=candidates.get(p.id);return hits.length===1&&occurrences.get(String(hits[0].id))===1?[{plan:p,workout:hits[0]}]:[];});
+}

@@ -27,3 +27,8 @@ Preserve approved Z2 analysis and Strava synchronization. No new performance mod
 - Full backup/restore and measured performance improvements are not implemented.
 - Existing PWA and existing analysis/classification are retained.
 - SQL proposal is not applied; new tables are required before the new panels can be used.
+
+## V1 follow-up
+- Conservative automatic completion suggestions (same day, sport, target and one-to-one uniqueness); confirm before writing.
+- Paginated cloud loading avoids the default row ceiling.
+- Mobile service worker registration. Offline login/cloud writes not supported.
