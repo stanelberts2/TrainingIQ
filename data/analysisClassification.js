@@ -80,7 +80,7 @@ export function hasZ2WorkoutTitle(workout, sport) {
 }
 
 export function isEligibleZ2Bike(workout) {
-  if (!hasZ2WorkoutTitle(workout, "cycling")) return false;
+  if (workout?.sport === "running" || !hasZ2WorkoutTitle(workout, "cycling")) return false;
   const override = normalizeFamily(workout.rawPayload?.reviewContext?.overrideAnalysisFamily);
   const evidence = workoutEvidence(workout);
   return (!override || override === "z2")
