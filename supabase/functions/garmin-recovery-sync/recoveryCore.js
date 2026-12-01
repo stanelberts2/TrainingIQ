@@ -7,15 +7,19 @@ export function rangeEndpoints(start,end){
  const q=new URLSearchParams({startDate:start,endDate:end}).toString();
  return [["hrv","/hrv-service/hrv/daily/"+start+"/"+end],["sleep","/sleep-service/sleep/dailySleepSummariesByDate?"+q],["bodyBattery","/wellness-service/wellness/bodyBattery/reports/daily?"+q],["dailySummary","/usersummary-service/v2/dailysummaries?"+q],["vo2max","/metrics-service/metrics/maxmet/daily/"+start+"/"+end]];
 }
-export function splitDaily(payload,start,end){
+export function splitDaily(payload,start,end,source){
  const records=Array.isArray(payload)?payload:Array.isArray(payload?.data)?payload.data:Array.isArray(payload?.hrvSummaries)?payload.hrvSummaries:Array.isArray(payload?.sleepSummaries)?payload.sleepSummaries:payload&&typeof payload==="object"?[payload]:[];
  const days=new Map();
  for(const r of records){
   if(!r||typeof r!=="object"||Array.isArray(r))continue;
-  const d=r.calendarDate??r.date??r.calendar_date??r.hrvSummary?.calendarDate??r.dailySleepDTO?.calendarDate;
-  if(typeof d!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(d)||d<start||d>end)continue;
-  if(!days.has(d))days.set(d,[]);
-  days.get(d).push(r);
+  const add=(d,record)=>{
+   if(typeof d!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(d)||d<start||d>end)return;
+   if(!days.has(d))days.set(d,[]);
+   days.get(d).push(record);
+  };
+  if(source==="vo2max"&&(Object.hasOwn(r,"generic")||Object.hasOwn(r,"cycling"))){
+   for(const k of ["generic","cycling"])if(r[k]&&typeof r[k]==="object")add(r[k].calendarDate,{[k]:r[k]});
+  }else add(r.calendarDate??r.date??r.calendar_date??r.hrvSummary?.calendarDate??r.dailySleepDTO?.calendarDate,r);
  }
  return [...days].map(([calendar_date,payload])=>({calendar_date,payload}));
 }
@@ -34,7 +38,7 @@ export async function collectRecovery(key,start,end,save,fetcher=fetch){
    if(body.length>5_000_000){sources.push({source,state:"response_too_large"});continue;}
    const payload=JSON.parse(body);
    if(!payload||typeof payload!=="object"){sources.push({source,state:"unexpected_response"});continue;}
-   const daily=splitDaily(payload,start,end);
+   const daily=splitDaily(payload,start,end,source);
    await save(source,payload,daily);
    sources.push({source,state:"stored",days:daily.length});
   }catch{sources.push({source,state:"request_or_store_failed"});}
