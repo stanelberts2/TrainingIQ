@@ -229,5 +229,6 @@ export function createV1Workspace({getWorkouts,getUser}) {
       catch(error){status("Niet verwijderd: "+error.message);}finally{busy=false;d.disabled=false;}
     });
   }
-  return {bind,refresh,resetForUser};
+  function openTab(key){if(cfg[key]&&!busy){tab=key;return refresh();}}
+  return {bind,refresh,resetForUser,openTab};
 }

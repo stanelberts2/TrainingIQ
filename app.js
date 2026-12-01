@@ -1,5 +1,6 @@
 import { filterLogbook, localDateKey } from "./data/v1Helpers.js";
 import { createV1Workspace } from "./data/v1Workspace.js";
+import { createV2 } from "./data/v2Dashboard.js";
 import { numberOrZero, sportLabels } from "./data/workoutModel.js";
 import {
   classifyWorkout,
@@ -8578,6 +8579,7 @@ function explainAuthError(error) {
 
 function setAuthGate(user = state.supabaseUser) {
   v1Workspace.resetForUser(user?.id || null);
+  v2.resetForUser(user?.id || null);
   if ((user?.id || null) !== state.logbookEntriesOwner) {
     state.logbookEntriesOwner = user?.id || null;
     state.logbookEntries = new Map();
@@ -10067,6 +10069,7 @@ function applyCloudWorkouts(workouts, options = {}) {
   const cleanCloudWorkouts = normalizeAppWorkouts(workouts || []);
   if (!cleanCloudWorkouts.length && !options.allowEmptyReplace && state.workouts.length) return;
   state.workouts = cleanCloudWorkouts;
+  v2.refresh();
   saveWorkouts(state.workouts);
   state.selectedWorkoutId = state.workouts[0]?.id || null;
   state.workoutPage = 1;
@@ -11343,6 +11346,13 @@ async function uploadImportedWorkouts(importedCount, importMessages = [], fileSu
 }
 
 const v1Workspace = createV1Workspace({ getWorkouts: () => state.workouts, getUser: () => state.supabaseUser });
+const v2 = createV2({getUser:()=>state.supabaseUser,go:id=>setView(id),analysis:key=>{
+  if(!ANALYSIS_TABS.some(t=>t.key===key))return;
+  state.analysisTab=key;renderAnalysis();setView("analysis");
+},openWorkout:id=>{
+  if(state.workouts.some(w=>w.id===id)){state.selectedWorkoutId=id;state.workoutDetailReturnView=document.querySelector(".view.is-visible")?.id||"workouts";renderWorkoutDetail();setView("workoutDetail");}
+  else {setView("workouts");}
+}});
 let v1LogbookLoadToken = 0;
 async function loadV1LogbookEntries(owner) {
   const token = ++v1LogbookLoadToken;
@@ -11367,16 +11377,22 @@ async function loadV1LogbookEntries(owner) {
 }
 
 function setView(viewId) {
-  els.views.forEach((view) => view.classList.toggle("is-visible", view.id === viewId));
-  els.navItems.forEach((item) => item.classList.toggle("is-active", item.dataset.view === viewId));
+  const actual=viewId==="knowledge"?"v1Workspace":viewId;
+  els.views.forEach((view) => view.classList.toggle("is-visible", view.id === actual));
+  els.navItems.forEach((item) => {const active=item.dataset.view===viewId;item.classList.toggle("is-active",active);if(active)item.setAttribute("aria-current","page");else item.removeAttribute("aria-current");});
+  const titles={dashboard:["Command Center","Training, herstel en planning op één plek."],recovery:["Recovery","Gevalideerde Garmin-metingen en trends."],running:["Running","Loopvolume en jouw bestaande loopanalyses."],hyrox:["HYROX","Overzicht van je HYROX-trainingen."],strength:["Strength","Krachttraining, sets en oefeningen."],trainingLoad:["Training Load","Geregistreerde duur en trainingsverdeling."],workouts:["Trainingslogboek","Zoek, bekijk en registreer trainingen."],analysis:["Analyse","Bestaande analysefuncties; Z2 ongewijzigd."],v1Workspace:["Planning & doelen","Periodisering, doelen en persoonlijke records."],knowledge:["Knowledge Center","Onderzoeken, samenvattingen en praktische takeaways."],quality:["Datacheck","Controleer de bronkwaliteit."],data:["Data & koppelingen","Garmin, Strava en cloudopslag."],profile:["Profiel","Account en instellingen."],workoutDetail:["Training detail","Brongegevens en geregistreerde onderdelen."]};
+  const info=titles[viewId]||titles.dashboard;
+  document.querySelector("#v2PageTitle").textContent=info[0];
+  document.querySelector("#v2PageSubtitle").textContent=info[1];
   if (viewId === "analysis" && state.analysisTab === "z2") renderZ2Analysis();
-  if (viewId === "v1Workspace") v1Workspace.refresh();
+  if (viewId === "v1Workspace") v1Workspace.openTab("plans");
+  if (viewId === "knowledge") v1Workspace.openTab("knowledge");
   if (["workouts","workoutDetail"].includes(viewId) && state.logbookEntriesError && state.logbookEntriesOwner) loadV1LogbookEntries(state.logbookEntriesOwner);
 }
 
 function bindEvents() {
   els.navItems.forEach((item) => {
-    item.addEventListener("click", () => setView(item.dataset.view));
+    item.addEventListener("click", () => {setView(item.dataset.view);window.scrollTo({top:0});});
   });
 
   els.coachFab?.addEventListener("click", () => toggleCoach(true));
@@ -11966,6 +11982,7 @@ function init() {
   resetStrengthRows();
   bindEvents();
   v1Workspace.bind();
+  v2.bind();
   renderSupabaseConfig();
   setAuthGate(null);
   detectPasswordRecovery();

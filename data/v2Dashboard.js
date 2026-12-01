@@ -1,0 +1,71 @@
+import {amsterdamDay,shiftDay,num,mean,between,dailySeries,summary,volumeBins,lastMeasurement} from "./v2Helpers.js";
+const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const fmt=(v,d=0)=>num(v)===null?"—":Number(v).toLocaleString("nl-NL",{minimumFractionDigits:d,maximumFractionDigits:d});
+const duration=v=>num(v)===null?"—":Math.floor(Math.round(v)/60)+"u "+String(Math.round(v)%60).padStart(2,"0")+"m";
+const date=d=>d?d.slice(8,10)+"-"+d.slice(5,7)+"-"+d.slice(0,4):"—";
+const short=d=>d.slice(8,10)+"/"+d.slice(5,7);
+const metrics=[["hrv_ms","Nachtelijke HRV","ms","#a8e97c"],["sleep_minutes","Slaapduur","min","#87b9ff"],["sleep_score","Slaapscore","/100","#b8a2ff"],["resting_hr_bpm","Rusthartslag","bpm","#ffad86"],["body_battery_max","Body Battery · maximum","/100","#74dbcf"],["body_battery_latest","Body Battery · laatst gemeten","/100","#7ce1c4"],["stress_avg","Gemiddelde stress","/100","#f6c970"],["hrv_weekly_ms","HRV 7-daags","ms","#a8e97c"],["garmin_vo2max_generic","VO₂max algemeen","ml/kg/min","#87b9ff"],["garmin_vo2max_cycling","VO₂max fietsen","ml/kg/min","#c4a4ff"]];
+const labels={running:"Hardlopen",hyrox:"HYROX",strength:"Kracht",cycling:"Fietsen"};
+const card=(title,value,detail="")=>'<article class="v2-kpi"><span>'+esc(title)+'</span><strong>'+esc(value)+'</strong><small>'+esc(detail)+'</small></article>';
+const grid=x=>'<div class="v2-kpi-grid">'+x+'</div>';
+const val=(k,v,u)=>num(v)===null?"—":k==="sleep_minutes"?duration(v):fmt(v)+" "+u;
+const opt=(values,selected)=>values.map(([k,t])=>'<option value="'+esc(k)+'"'+(String(k)===String(selected)?" selected":"")+'>'+esc(t)+'</option>').join("");
+const panel=(title,body)=>'<article class="panel"><h2>'+esc(title)+'</h2>'+body+'</article>';
+function chart(rows,key,start,end,color,unit){
+ const points=dailySeries(rows,key,start,end),valid=points.filter(p=>p.value!==null);if(!valid.length)return '<p class="v2-empty">Geen metingen voor deze periode.</p>';
+ let min=Math.min(...valid.map(p=>p.value)),max=Math.max(...valid.map(p=>p.value));const pad=Math.max((max-min)*.12,1);min-=pad;max+=pad;
+ const x=i=>48+536*i/Math.max(1,points.length-1),y=v=>145-(v-min)/(max-min)*129;
+ let paths=[],cur=[];points.forEach((p,i)=>{if(p.value===null){if(cur.length)paths.push(cur);cur=[];}else cur.push([x(i),y(p.value),p]);});if(cur.length)paths.push(cur);
+ const lines=[0,.5,1].map(t=>'<line x1="48" x2="584" y1="'+(16+129*t)+'" y2="'+(16+129*t)+'" stroke="currentColor" opacity=".14"/><text x="40" y="'+(20+129*t)+'" text-anchor="end">'+fmt(max-(max-min)*t)+'</text>').join("");
+ const segments=paths.map(p=>'<polyline points="'+p.map(([a,b])=>a+","+b).join(" ")+'" fill="none" stroke="'+color+'" stroke-width="2.5"/>').join("");
+ const dots=paths.flat().map(([a,b,p])=>'<circle cx="'+a+'" cy="'+b+'" r="3" fill="'+color+'" tabindex="0" aria-label="'+esc(date(p.date)+" "+fmt(p.value)+" "+unit)+'"><title>'+esc(date(p.date)+" · "+fmt(p.value)+" "+unit)+'</title></circle>').join("");
+ return '<svg class="v2-chart" viewBox="0 0 600 174" role="img" aria-label="Meetwaarden per dag">'+lines+segments+dots+'<text x="48" y="165">'+short(start)+'</text><text x="584" y="165" text-anchor="end">'+short(end)+'</text></svg><p class="v2-subtle">'+valid.length+' / '+points.length+' dagen met een meting. Ontbrekende metingen zijn niet ingevuld.</p>';
+}
+function table(rows,fields,empty="Geen gegevens beschikbaar."){
+ if(!rows.length)return '<p class="v2-empty">'+esc(empty)+'</p>';
+ return '<div class="v2-table-wrap"><table class="v2-table"><thead><tr>'+fields.map(([n])=>'<th scope="col">'+esc(n)+'</th>').join("")+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+fields.map(([,get])=>'<td>'+esc(get(r))+'</td>').join("")+'</tr>').join("")+'</tbody></table></div>';
+}
+export function createV2({getUser,go,analysis,openWorkout}){
+ let owner=null,token=0,garmin=[],workouts=[],gs="idle",ws="idle",period=30,metric="hrv_ms",sportPeriod=28,selected="";
+ const el=id=>document.getElementById(id);
+ function refresh(){
+  if(!owner)return;const who=owner,id=++token;gs=ws="loading";garmin=[];workouts=[];paint();
+  (async()=>{
+   try{
+    const {getSupabaseClient}=await import("../lib/supabase.js");const c=getSupabaseClient();if(!c)throw Error("Geen cloud");
+    const {data,error}=await c.auth.getUser();if(error||data.user?.id!==who)throw Error("Geen sessie");
+    const safe=()=>id===token&&owner===who&&getUser()?.id===who;
+    await Promise.all([(async()=>{try{const r=await c.from("garmin_recovery_overview").select("calendar_date,last_synced_at,hrv_ms,hrv_weekly_ms,hrv_status,sleep_minutes,sleep_score,deep_sleep_minutes,rem_sleep_minutes,resting_hr_bpm,body_battery_max,body_battery_latest,body_battery_charged,body_battery_drained,stress_avg,garmin_vo2max_generic,garmin_vo2max_cycling").eq("user_id",who).order("calendar_date",{ascending:false}).limit(100);if(r.error)throw r.error;if(!safe())return;garmin=r.data||[];gs="ready";if(!garmin.some(x=>x.calendar_date===selected))selected=garmin[0]?.calendar_date||"";}catch{if(safe())gs="error";}if(safe())paint();})(),(async()=>{try{const result=[];for(let offset=0;;offset+=250){const r=await c.from("workouts").select("id,date,title,sport,source,workout_type,duration_min,distance_km,avg_hr,workout_segments(name,segment_type,sets,reps,weight_kg)").eq("user_id",who).gte("date",shiftDay(amsterdamDay(),-89)).order("date",{ascending:false}).order("id").range(offset,offset+249);if(r.error)throw r.error;if(!safe())return;result.push(...(r.data||[]));if((r.data||[]).length<250)break;}workouts=result;ws="ready";}catch{if(safe())ws="error";}if(safe())paint();})()]);
+   }catch{if(id===token&&owner===who){gs=ws="error";paint();}}
+  })();
+ }
+ function resetForUser(uid){if(owner===uid)return;owner=uid;token++;garmin=[];workouts=[];selected="";gs=ws="idle";paint();if(uid)refresh();}
+ const msg=s=>s==="loading"?"Gegevens ophalen…":s==="error"?"Gegevens niet beschikbaar. Probeer opnieuw.":s==="ready"?"Geen gegevens in deze periode.":"Log in om je gegevens te bekijken.";
+ function recovery(){
+  const target=el("v2RecoveryContent"),dash=el("v2DashboardRecovery");if(!target||!dash)return;const latest=garmin[0],today=amsterdamDay();
+  if(!owner||!latest){target.innerHTML=dash.innerHTML='<p class="v2-empty" role="status">'+esc(msg(gs))+'</p>';return;}
+  const end=latest.calendar_date,start=shiftDay(end,-period+1),range=between(garmin,start,end),stamp=latest.last_synced_at?new Date(latest.last_synced_at).toLocaleString("nl-NL",{timeZone:"Europe/Amsterdam"}):"onbekend";
+  const fresh='<p class="v2-subtle">Garmin · laatst beschikbare datum '+esc(date(end))+' · opgehaald '+esc(stamp)+(end<today?' · geen meting voor vandaag':'')+'. Dagwaarden kunnen nog veranderen.</p>';
+  dash.innerHTML=grid(metrics.slice(0,4).map(([k,n,u])=>card(n,val(k,latest[k],u),date(end))).join(""))+fresh;
+  const chosen=metrics.find(m=>m[0]===metric)||metrics[0],day=garmin.find(r=>r.calendar_date===selected)||latest;
+  const dayRows=[["Nachtelijke HRV",val("hrv_ms",day.hrv_ms,"ms")],["HRV-status",day.hrv_status||"—"],["Slaapduur",duration(day.sleep_minutes)],["Slaapscore",fmt(day.sleep_score)],["Diepe slaap",duration(day.deep_sleep_minutes)],["REM-slaap",duration(day.rem_sleep_minutes)],["Rusthartslag",val("resting_hr_bpm",day.resting_hr_bpm,"bpm")],["Body Battery maximum",fmt(day.body_battery_max)],["Body Battery laatste meting",fmt(day.body_battery_latest)],["Body Battery opgeladen",fmt(day.body_battery_charged)],["Body Battery verbruikt",fmt(day.body_battery_drained)],["Gemiddelde stress",fmt(day.stress_avg)]];
+  target.innerHTML=fresh+grid(metrics.slice(0,6).map(([k,n,u])=>card(n,val(k,latest[k],u),"7-daags gemiddelde: "+val(k,mean(between(garmin,shiftDay(end,-6),end).map(r=>r[k])),u))).join(""))+
+  '<article class="panel"><div class="panel-header"><h2>'+esc(chosen[1])+'</h2><div class="v2-filters"><label>Periode<select id="v2RecoveryPeriod">'+opt([7,30,90].map(n=>[n,n+" dagen"]),period)+'</select></label><label>Meting<select id="v2Metric">'+opt(metrics.map(([k,n])=>[k,n]),metric)+'</select></label></div></div><p class="v2-subtle">'+date(start)+' t/m '+date(end)+' · gemiddelde beschikbare waarden: '+esc(val(chosen[0],mean(range.map(r=>r[chosen[0]])),chosen[2]))+'</p>'+chart(range,chosen[0],start,end,chosen[3],chosen[2])+'</article>'+
+  grid(metrics.slice(8).map(([k,n,u])=>{const m=lastMeasurement(garmin,k);return card(n,m?val(k,m.value,u):"—",m?"Laatste meting "+date(m.date):"Geen meting");}).join(""))+
+  '<article class="panel"><div class="panel-header"><h2>Dagdetail</h2><label>Datum<select id="v2RecoveryDay">'+opt(garmin.map(r=>[r.calendar_date,date(r.calendar_date)]),day.calendar_date)+'</select></label></div><dl class="v2-day-grid">'+dayRows.map(([n,v])=>'<div><dt>'+esc(n)+'</dt><dd>'+esc(v)+'</dd></div>').join("")+'</dl><p class="v2-subtle">Garmin-schattingen, geen medische beoordeling. Training Readiness en lactaatdrempel zijn nog niet geïntegreerd.</p></article>';
+ }
+ function sportPage(sport,id){
+  const node=el(id);if(!node)return;if(!owner||ws!=="ready"){node.innerHTML='<p class="v2-empty">'+esc(msg(ws))+'</p>';return;}
+  const today=amsterdamDay(),start=shiftDay(today,-sportPeriod+1),rows=between(workouts,start,today,"date").filter(w=>sport==="all"||w.sport===sport),s=summary(rows),bins=volumeBins(rows,start,today),max=Math.max(1,...bins.map(b=>b.minutes??0)),recent=rows.slice(0,15);
+  const sports=sport==="all"?grid(Object.keys(labels).map(k=>{const a=summary(rows.filter(w=>w.sport===k));return card(labels[k],duration(a.minutes),a.count+" sessies");}).join("")):"";
+  const bar='<div class="v2-bars">'+bins.map(b=>'<div class="v2-bar-row"><span>'+short(b.date)+'</span><div class="v2-bar-track"><div style="width:'+(100*(b.minutes??0)/max)+'%"></div></div><strong>'+esc(b.count===0?"0u":duration(b.minutes))+'</strong><small>'+b.count+' sessies'+(b.count>b.durationCount?' · duur deels onbekend':'')+'</small></div>').join("")+'</div>';
+  const strength=sport==="strength"?rows.flatMap(w=>(w.workout_segments||[]).filter(x=>x.segment_type==="strength").map(x=>({...x,date:w.date}))).slice(0,30):[];
+  node.innerHTML='<div class="v2-filters"><label>Periode<select data-v2-sport-period>'+opt([7,28,90].map(n=>[n,n+" dagen"]),sportPeriod)+'</select></label><span class="v2-subtle">'+date(start)+' t/m '+date(today)+' · cloudlogboek</span></div>'+grid(card("Trainingen",s.count)+card("Trainingsduur",duration(s.minutes),s.durationCount+" met duur")+(sport==="running"?card("Loopafstand",s.km===null?"—":fmt(s.km,1)+" km",s.distanceCount+" met afstand"):card("Gem. sessiehartslag",val("",mean(rows.map(r=>num(r.avg_hr)>0?r.avg_hr:null)),"bpm"),"Ongewogen gemiddelde"))+card("Laatste sessie",recent[0]?date(recent[0].date):"—"))+sports+panel("Volume per 7 dagen",bar)+panel("Recente sessies",table(recent,[["Datum",r=>date(r.date)],["Training",r=>r.title],["Type",r=>r.workout_type||"—"],["Duur",r=>duration(r.duration_min)],["Afstand",r=>num(r.distance_km)>0?fmt(r.distance_km,1)+" km":"—"],["Gem. HF",r=>num(r.avg_hr)>0?fmt(r.avg_hr)+" bpm":"—"]],"Geen trainingen in deze periode.")+'<div class="v2-recent-links">'+recent.map(w=>'<button class="ghost-button" data-v2-open="'+esc(w.id)+'">'+esc(date(w.date)+" · "+w.title)+'</button>').join("")+'</div>')+(sport==="strength"?panel("Krachtoefeningen",table(strength,[["Datum",r=>date(r.date)],["Oefening",r=>r.name],["Sets",r=>fmt(r.sets)],["Herhalingen",r=>fmt(r.reps)],["Gewicht",r=>val("",r.weight_kg,"kg")]],"Geen gestructureerde oefeningen vastgelegd.")):"");
+ }
+ function paint(){recovery();sportPage("running","v2RunningContent");sportPage("hyrox","v2HyroxContent");sportPage("strength","v2StrengthContent");sportPage("all","v2LoadContent");}
+ function bind(){
+  document.addEventListener("click",e=>{const b=e.target.closest("[data-v2-refresh],[data-v2-analysis],[data-v2-go],[data-v2-open]");if(!b)return;if(b.hasAttribute("data-v2-refresh"))refresh();else if(b.dataset.v2Analysis)analysis(b.dataset.v2Analysis);else if(b.dataset.v2Go)go(b.dataset.v2Go);else if(b.dataset.v2Open)openWorkout(b.dataset.v2Open);});
+  document.addEventListener("change",e=>{if(e.target.id==="v2RecoveryPeriod"){period=Number(e.target.value);recovery();}else if(e.target.id==="v2Metric"){metric=e.target.value;recovery();}else if(e.target.id==="v2RecoveryDay"){selected=e.target.value;recovery();}else if(e.target.hasAttribute("data-v2-sport-period")){sportPeriod=Number(e.target.value);paint();}});
+ }
+ return {bind,resetForUser,refresh};
+}
