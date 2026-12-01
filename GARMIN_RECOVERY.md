@@ -8,3 +8,8 @@
 
 ## ChatGPT read model
 Use public.garmin_recovery_overview for daily source metrics. Missing readings remain NULL. Generic vs cycling VO2max are separate. No calculated Training Readiness or lactate threshold is invented. The view is security_invoker and grants read-only owner-scoped access.
+
+## Production rollout
+- 90 calendar days (2026-09-03 through 2026-12-01) imported and queried successfully from the Garmin API. HRV, sleep, resting HR, stress and Body Battery each have 90 populated days. VO2max is only available on measurement dates.
+- Cron job `garmin-recovery-daily` runs once at 07:00 Europe/Amsterdam, refreshing the last three calendar dates. PostgreSQL cron timezone verified GMT; DST handled by the local-hour condition. Manual invocation path tested; the first calendar-scheduled run is still pending.
+- Job status is visible to project administrators in `garmin_sync_jobs`, and no anonymous/client write privileges are granted to recovery tables. The existing authorized ChatGPT Supabase connector can query `garmin_recovery_overview` directly. No standalone ChatGPT app has been created.
