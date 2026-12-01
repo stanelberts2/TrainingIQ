@@ -5,12 +5,14 @@ const owner="11111111-1111-1111-1111-111111111111";
 let user={id:owner,email:"fixture@example.invalid"}, next=1;
 const tables={
  workouts:[{id:"fixture-run",user_id:owner,source:"strava",external_id:"123",date:"2026-11-30",sport:"running",title:"Easy run fixture",workout_type:"z2",duration_min:40,distance_km:7,avg_hr:145,max_hr:149,notes:"Strava description",raw_payload:{},workout_laps:[],workout_segments:[]}],
+ garmin_recovery_overview:[{user_id:owner,calendar_date:"2026-11-22",last_synced_at:"2026-11-22T08:00:00Z",hrv_ms:61,hrv_weekly_ms:63,sleep_minutes:419,sleep_score:76,resting_hr_bpm:51,body_battery_max:92,body_battery_latest:55,stress_avg:22},{user_id:owner,calendar_date:"2026-11-21",hrv_ms:62,sleep_minutes:479,sleep_score:80,resting_hr_bpm:52}],
  workout_logbook_entries:[],planned_sessions:[],training_goals:[],personal_records:[],knowledge_entries:[],data_sources:[]
 };
 class Query{
  constructor(table){this.table=table;this.filters=[];this.op="read";this.orders=[];}
  select(){return this;}
  eq(k,v){this.filters.push(r=>String(r[k])===String(v));return this;}
+ gte(k,v){this.filters.push(r=>String(r[k])>=String(v));return this;}
  is(k,v){this.filters.push(r=>v===null?r[k]==null:r[k]===v);return this;}
  in(k,v){this.filters.push(r=>v.includes(r[k]));return this;}
  order(k,o={}){this.orders.push([k,o.ascending!==false]);return this;}
@@ -65,6 +67,11 @@ async function tab(id){await page.locator('[data-v1-tab="'+id+'"]').click();awai
 try{
  await page.goto("http://127.0.0.1:5173/",{waitUntil:"domcontentloaded"});
  await page.locator("body.is-authenticated").waitFor();
+ await page.waitForFunction(()=>document.querySelector("#v2DashboardRecovery").textContent.includes("61 ms"));
+ await nav("recovery");await page.locator("#v2Metric").waitFor();await page.locator("#v2Metric").selectOption("sleep_score");await page.locator("#v2RecoveryPeriod").selectOption("7");await page.locator("#v2RecoveryDay").selectOption("2026-11-21");assert.match(await page.locator(".v2-day-grid").textContent(),/7u 59m/);
+ await nav("running");await page.locator("#v2RunningContent .v2-kpi").first().waitFor();await page.locator("[data-v2-analysis=z2]").click();await page.locator("#analysis.is-visible").waitFor();
+ await nav("hyrox");await page.locator("#v2HyroxContent .v2-kpi").first().waitFor();await nav("strength");await page.getByText("Krachtoefeningen",{exact:true}).waitFor();await nav("trainingLoad");await page.locator("#v2LoadContent .v2-bars").waitFor();
+ await nav("knowledge");await page.locator("#v1EntryForm").waitFor();await page.locator("[data-v1-tab=knowledge].is-active").waitFor();
  await nav("workouts");
  await page.locator('#workoutList [data-workout-id="fixture-run"]').waitFor();
  await page.locator('#logbookFilters input[name="query"]').fill("no matching workout");
@@ -109,9 +116,11 @@ try{
  await page.setViewportSize({width:390,height:844});await tab("plans");
  await page.locator(".v1-calendar").waitFor({state:"visible"});
  const calendar=await page.locator(".v1-calendar").boundingBox();assert.ok(calendar&&calendar.width<=390,"Calendar must fit mobile viewport");
+ await nav("recovery");await page.locator("#v2RecoveryContent .v2-chart").waitFor();assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),"Recovery mobile must fit viewport");
  await nav("data");await page.locator("#garminCheckButton").click();await page.waitForFunction(()=>document.querySelector("#garminStatus").textContent.includes("Garmin-sleutel geaccepteerd"));assert.match(await page.locator("#garminSources").textContent(),/HRV/);
  await nav("profile");await page.locator("#profileSignOutButton").click();await page.locator("body.is-auth-required").waitFor();
  assert.equal(await page.locator("#v1WorkspaceContent").textContent(),"");
+ assert.ok(!(await page.locator("#v2DashboardRecovery").textContent()).includes("61 ms"),"Recovery cleared on logout");
  assert.deepEqual(errors,[]);
  console.log("V1 desktop/mobile smoke tests passed (mocked cloud).");
 }finally{await browser.close();}

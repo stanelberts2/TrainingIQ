@@ -16,7 +16,7 @@
     <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="icon" href="./icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="./icon.svg" />
-    <link rel="stylesheet" href="./styles.css?v=pages-release-v1" />
+    <link rel="stylesheet" href="./styles.css?v=pages-release-v2" />
   </head>
   <body>
     <section class="auth-screen" id="authScreen" aria-label="Inloggen bij TrainIQ">
@@ -24,8 +24,8 @@
         <a class="brand auth-brand" href="#dashboard" aria-label="TrainIQ">
           <span class="brand-mark" aria-hidden="true"></span>
           <span>
-            <strong>TrainIQ</strong>
-            <small>Personal training hub</small>
+            <strong>TrainingIQ</strong>
+            <small>PERFORMANCE HUB · V2</small>
           </span>
         </a>
         <div>
@@ -69,19 +69,25 @@
         <a class="brand" href="#dashboard" aria-label="TrainIQ dashboard">
           <span class="brand-mark" aria-hidden="true"></span>
           <span>
-            <strong>TrainIQ</strong>
-            <small>Personal training hub</small>
+            <strong>TrainingIQ</strong>
+            <small>PERFORMANCE HUB · V2</small>
           </span>
         </a>
 
         <nav class="nav-list" aria-label="Hoofdnavigatie">
-          <button class="nav-item is-active" type="button" data-view="dashboard">Dashboard</button>
-          <button class="nav-item" type="button" data-view="workouts">Workouts</button>
-          <button class="nav-item" type="button" data-view="v1Workspace">Planning & doelen</button>
-          <button class="nav-item" type="button" data-view="analysis">Analyse</button>
-          <button class="nav-item" type="button" data-view="quality">Datacheck</button>
-          <button class="nav-item" type="button" data-view="data">Data</button>
-          <button class="nav-item" type="button" data-view="profile">Profiel</button>
+          <button class="nav-item is-active" type="button" data-view="dashboard" aria-current="page"><span class="v2-nav-icon" aria-hidden="true">⌂</span>Dashboard</button>
+          <button class="nav-item" type="button" data-view="recovery"><span class="v2-nav-icon" aria-hidden="true">♡</span>Recovery</button>
+          <button class="nav-item" type="button" data-view="running"><span class="v2-nav-icon" aria-hidden="true">↗</span>Running</button>
+          <button class="nav-item" type="button" data-view="hyrox"><span class="v2-nav-icon" aria-hidden="true">⏱</span>HYROX</button>
+          <button class="nav-item" type="button" data-view="strength"><span class="v2-nav-icon" aria-hidden="true">◇</span>Strength</button>
+          <button class="nav-item" type="button" data-view="trainingLoad"><span class="v2-nav-icon" aria-hidden="true">▥</span>Training Load</button>
+          <button class="nav-item" type="button" data-view="workouts"><span class="v2-nav-icon" aria-hidden="true">≡</span>Logboek</button>
+          <button class="nav-item" type="button" data-view="analysis"><span class="v2-nav-icon" aria-hidden="true">⌁</span>Analyse</button>
+          <button class="nav-item" type="button" data-view="v1Workspace"><span class="v2-nav-icon" aria-hidden="true">▦</span>Planning & doelen</button>
+          <button class="nav-item" type="button" data-view="knowledge"><span class="v2-nav-icon" aria-hidden="true">▤</span>Knowledge Center</button>
+          <button class="nav-item" type="button" data-view="quality"><span class="v2-nav-icon" aria-hidden="true">✓</span>Datacheck</button>
+          <button class="nav-item" type="button" data-view="data"><span class="v2-nav-icon" aria-hidden="true">⚙</span>Data & koppelingen</button>
+          <button class="nav-item" type="button" data-view="profile"><span class="v2-nav-icon" aria-hidden="true">◎</span>Profiel</button>
         </nav>
 
         <section class="sync-card" aria-label="Data status">
@@ -95,13 +101,15 @@
       <main class="main">
         <header class="topbar">
           <div>
-            <p class="eyebrow">Basis eerst</p>
-            <h1>Een helder logboek voor alles wat je traint.</h1>
+            <p class="eyebrow" id="v2Eyebrow">TRAININGIQ / PERFORMANCE</p>
+            <h1 id="v2PageTitle">Command Center</h1>
+            <p class="v2-subtle" id="v2PageSubtitle">Training, herstel en planning op één plek.</p>
           </div>
           <button class="ghost-button" id="seedButton" type="button">Voorbeelddata herstellen</button>
         </header>
 
         <section class="view is-visible" id="dashboard" aria-label="Dashboard">
+          <article class="panel v2-hero"><div class="panel-header"><div><p class="panel-label">GARMIN CONNECT · HERSTEL</p><h2>Jouw laatste herstelmetingen</h2></div><div class="v2-page-actions"><button class="ghost-button" data-v2-refresh>Vernieuwen</button><button class="ghost-button" data-v2-go="recovery">Naar Recovery</button></div></div><div id="v2DashboardRecovery"></div></article>
           <div class="metrics-grid">
             <article class="metric-card">
               <span>Deze week</span>
@@ -168,6 +176,11 @@
           </div>
         </section>
 
+<section class="view v2-view" id="recovery" aria-label="Recovery"><div class="v2-page-actions"><p class="v2-subtle">Herstelmetingen en dagelijkse trends uit Garmin.</p><button class="ghost-button" type="button" data-v2-refresh>Gegevens vernieuwen</button></div><div class="v2-stack" id="v2RecoveryContent"></div></section>
+<section class="view v2-view" id="running" aria-label="Running"><div class="v2-page-actions"><p class="v2-subtle">Loopvolume en sessies uit het cloudlogboek.</p><button class="ghost-button" type="button" data-v2-refresh>Gegevens vernieuwen</button></div><div class="v2-page-actions"><button class="primary-button" data-v2-analysis="z2">Open gevalideerde Z2-analyse</button><button class="ghost-button" data-v2-analysis="threshold">Threshold</button><button class="ghost-button" data-v2-analysis="vo2">VO₂max-analyse</button></div><div class="v2-stack" id="v2RunningContent"></div></section>
+<section class="view v2-view" id="hyrox" aria-label="HYROX"><div class="v2-page-actions"><p class="v2-subtle">Geregistreerde HYROX-sessies; geen nieuwe prestatieberekening.</p><button class="ghost-button" type="button" data-v2-refresh>Gegevens vernieuwen</button></div><div class="v2-page-actions"><button class="primary-button" data-v2-analysis="hyrox">Bestaande HYROX-analyse</button></div><div class="v2-stack" id="v2HyroxContent"></div></section>
+<section class="view v2-view" id="strength" aria-label="Strength"><div class="v2-page-actions"><p class="v2-subtle">Geregistreerde krachttraining en vastgelegde oefeningen.</p><button class="ghost-button" type="button" data-v2-refresh>Gegevens vernieuwen</button></div><div class="v2-page-actions"><button class="ghost-button" data-v2-go="workouts">Workoutlogboek openen</button></div><div class="v2-stack" id="v2StrengthContent"></div></section>
+<section class="view v2-view" id="trainingLoad" aria-label="Training Load"><div class="v2-page-actions"><p class="v2-subtle">Geregistreerd trainingsvolume per sport en periode.</p><button class="ghost-button" type="button" data-v2-refresh>Gegevens vernieuwen</button></div><div class="v2-page-actions"><button class="primary-button" data-v2-analysis="load">Bestaande load-analyse</button></div><div class="v2-stack" id="v2LoadContent"></div></section>
         <section class="view" id="workouts" aria-label="Workouts">
           <div class="workouts-layout">
             <article class="panel">
@@ -714,7 +727,7 @@
       </form>
     </aside>
 
-    <script type="module" src="./app.js?v=pages-release-v1"></script>
+    <script type="module" src="./app.js?v=pages-release-v2"></script>
     <script>
       if ("serviceWorker" in navigator && window.isSecureContext) {
         window.addEventListener("load", () => navigator.serviceWorker.register("./sw.js").catch(error => console.warn("TrainingIQ service worker",error)));
