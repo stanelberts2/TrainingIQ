@@ -39,6 +39,7 @@ async function oauthOwner(req:Request){
  const o=await c.from("garmin_personal_owner").select("owner_id").eq("owner_id",r.data.owner_id).maybeSingle();
  return !o.error&&o.data?.owner_id===r.data.owner_id?r.data.owner_id:null;
 }
+async function issuanceEnabled(){const r=await c.from("tiq_mcp_config").select("issuance_enabled").eq("singleton",true).maybeSingle();return !r.error&&r.data?.issuance_enabled===true;}
 async function register(req:Request){
  const redirect=validateRegistration(await bodyJson(req,8192));
  const r=await c.rpc("tiq_mcp_register",{p_redirect:redirect});
@@ -66,6 +67,7 @@ async function consent(req:Request){
   const r=await c.rpc("tiq_mcp_revoke",{p_owner:owner,p_client:null,p_token_hash:null});
   return r.error||!r.data?json({error:"server_error"},503,cors):json({revoked:true},200,cors);
  }
+ if(!(await issuanceEnabled()))return json({error:"temporarily_unavailable"},503,cors);
  if(!isUuid(body?.request_id)||!["info","approve","deny"].includes(body?.action))return json({error:"invalid_request"},400,cors);
  const current=await c.from("tiq_mcp_requests").select("id,client_id,redirect_uri,state,resource,status,expires_at").eq("id",body.request_id).eq("resource",RESOURCE).eq("status","pending").gt("expires_at",new Date().toISOString()).maybeSingle();
  if(current.error||!current.data||!allowedRedirect(current.data.redirect_uri))return json({error:"expired_request"},400,cors);
@@ -111,6 +113,7 @@ Deno.serve(async(req:Request)=>{
    if(req.method==="POST")return await consent(req);
    return json({error:"method_not_allowed"},405,cors);
   }
+  if(["/register","/authorize","/token"].some(p=>path.endsWith(p))&&!(await issuanceEnabled()))return oauthError("temporarily_unavailable",503);
   if(path.endsWith("/register")&&req.method==="POST")return await register(req);
   if(path.endsWith("/authorize")&&req.method==="GET")return await authorize(url);
   if(path.endsWith("/token")&&req.method==="POST")return await token(req);
