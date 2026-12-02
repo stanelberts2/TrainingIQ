@@ -1,4 +1,6 @@
+import { isThresholdFitCandidate } from "./thresholdFitEvidence.js";
 export const ANALYSIS_LAP_SOURCES = {
+  GARMIN_FIT: "garmin_fit",
   INTERVALS_ICU_MANUAL: "intervals_icu_manual",
   STRAVA: "strava",
   AUTOMATIC: "automatic",
@@ -53,6 +55,10 @@ export function getPreferredAnalysisLaps(workout = {}) {
   const manualIntervalsIcu = intervalsIcu.filter((lap) => isIntervalsIcuManualLap(lap));
   const metadata = buildMetadata(workout, intervalsIcu, strava, automatic);
 
+  if (isThresholdFitCandidate(workout) && Array.isArray(workout.garminThresholdLaps) && workout.garminThresholdLaps.length >= 3) {
+    return lapSelection(ANALYSIS_LAP_SOURCES.GARMIN_FIT, workout.garminThresholdLaps, metadata);
+  }
+
   if (manualIntervalsIcu.length) {
     return lapSelection(ANALYSIS_LAP_SOURCES.INTERVALS_ICU_MANUAL, manualIntervalsIcu, metadata);
   }
@@ -76,6 +82,7 @@ export function getPreferredAnalysisLaps(workout = {}) {
 }
 
 export function analysisLapSourceLabel(source) {
+  if (source === ANALYSIS_LAP_SOURCES.GARMIN_FIT) return "Garmin FIT · originele laps";
   if (source === ANALYSIS_LAP_SOURCES.INTERVALS_ICU_MANUAL) return "Intervals.icu device/manual kandidaat";
   if (source === "intervals_icu") return "Intervals.icu";
   if (source === ANALYSIS_LAP_SOURCES.STRAVA) return "Strava laps";

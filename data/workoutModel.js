@@ -81,6 +81,7 @@ export function normalizeWorkout(input = {}) {
     qualityDurationSeconds: numberOrZero(input.qualityDurationSeconds ?? input.quality_duration_seconds) || intervalProfile.qualityDurationSeconds,
     notes: String(input.notes || input.description || ""),
     rawPayload: input.rawPayload || input.raw_payload || {},
+    ...(Array.isArray(input.garminThresholdLaps) ? {garminThresholdLaps: input.garminThresholdLaps} : {}),
     createdAt: String(input.createdAt || input.created_at || now),
     updatedAt: String(input.updatedAt || input.updated_at || now),
   };
