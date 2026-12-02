@@ -4993,66 +4993,8 @@ function renderWorkoutDetail() {
   }
 }
 
-function renderWorkoutRuntimeDebugProbe(workout, route) {
-  if (route.analysisRoute !== ANALYSIS_ROUTES.THRESHOLD_TIME_REPEATS) return "";
-
-  const blocks = getAnalysisBlocks(workout, route);
-  const effectiveLaps = getEffectiveAnalysisLaps(workout, route);
-  const thresholdMetrics = getThresholdAnalysisMetrics(workout, route);
-  const payload = {
-    workout: {
-      id: workout.id,
-      date: workout.date,
-      title: workout.title,
-    },
-    route: {
-      family: route.family,
-      subtype: route.subtype,
-      structure: route.structure,
-      workDuration: route.workDuration,
-      reps: route.reps,
-      analysisRoute: route.analysisRoute,
-      lapSource: route.lapSource,
-    },
-    routeReasons: route.reasons,
-    reconstructedWorkBlocks: blocks.workBlocks.map((block) => ({
-      blockIndex: block.blockIndex,
-      durationSeconds: Math.round(block.durationSeconds || 0),
-      distanceMeters: Math.round(block.distanceMeters || 0),
-      avgPaceSecPerKm: Math.round(block.avgPaceSecPerKm || 0),
-      sourceLapIndexes: block.sourceLapIndexes,
-    })),
-    reconstructedRecoveryBlocks: blocks.recoveryBlocks.map((block) => ({
-      blockIndex: block.blockIndex,
-      durationSeconds: Math.round(block.durationSeconds || 0),
-      distanceMeters: Math.round(block.distanceMeters || 0),
-      avgPaceSecPerKm: Math.round(block.avgPaceSecPerKm || 0),
-      sourceLapIndexes: block.sourceLapIndexes,
-    })),
-    effectiveLapRoles: effectiveLaps.map((lap) => ({
-      lap: lap.intervalIndex,
-      role: lap.effectiveAnalysisRole || lap.analysisRole || "unknown",
-      durationSeconds: Math.round(lap.durationSeconds || 0),
-      distanceMeters: Math.round(lap.distanceMeters || 0),
-      paceSecPerKm: Math.round(secondsPerKmForInterval(lap) || secondsPerKmFromPaceText(lap.avgPace) || 0),
-    })),
-    thresholdMetrics: {
-      reps: thresholdMetrics.reps,
-      durationSeconds: Math.round(thresholdMetrics.durationSeconds || 0),
-      distanceMeters: Math.round(thresholdMetrics.distanceMeters || 0),
-      avgWorkPace: Math.round(thresholdMetrics.avgWorkPace || 0),
-      fastestPace: Math.round(thresholdMetrics.fastestPace || 0),
-      slowestPace: Math.round(thresholdMetrics.slowestPace || 0),
-      avgWorkHr: thresholdMetrics.avgWorkHr ? Math.round(thresholdMetrics.avgWorkHr) : null,
-      recoveryCount: thresholdMetrics.recoveryCount,
-      avgRecoveryDuration: thresholdMetrics.avgRecoveryDuration ? Math.round(thresholdMetrics.avgRecoveryDuration) : null,
-      reconstructedWorkBlocks: thresholdMetrics.reconstructedWorkBlocks.length,
-    },
-  };
-
-  setTimeout(() => console.info("[TrainingIQ threshold_time_repeats runtime debug]", payload), 0);
-  return "";
-}
+// Keep raw personal training details out of persistent browser console logs.
+function renderWorkoutRuntimeDebugProbe(){return "";}
 
 function renderRouteSpecificAnalysis(workout, route) {
   if (route.analysisRoute === ANALYSIS_ROUTES.VO2_DISTANCE_REPEATS) {
