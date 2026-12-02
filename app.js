@@ -45,7 +45,7 @@ import {
 const TEMP_DISABLE_AUTH_GATE = false;
 
 const state = {
-  workouts: loadStoredWorkouts(),
+  workouts: [],
   selectedWorkoutId: null,
   sportFilter: "all",
   logbookFilters: { query: "", type: "", from: "", to: "" },
@@ -99,28 +99,23 @@ const STRAVA_RECENT_SYNC_SIZE = 15;
 const STRAVA_HISTORY_BATCH_SIZE = 8;
 const STRAVA_BIKE_LAP_DISTANCE_METERS = 5000;
 const Z2_WORKOUTS_PER_PAGE = 20;
-const Z2_RUN_BASELINE = {
-  paceFastSecPerKm: 327,
-  paceSlowSecPerKm: 355,
-  hrMin: 132,
-  hrMax: Z2_RUN_HR_MAX,
-  label: "Z2 testzone: 5:55-5:27/km bij 132-150 bpm",
-};
-const RUN_TEST_PROFILE = {
-  date: "2026-06-25",
-  vo2Max: 50,
-  restHr: 53,
-  threshold1: { hr: 150, speedKmh: 11.0 },
-  threshold2: { hr: 168, speedKmh: 13.3 },
-  maxAerobic: { hr: 181, speedKmh: 16.0 },
-  zones: {
-    z1: { hrMin: 92, hrMax: 131, paceSlow: "09:59", paceFast: "05:56" },
-    z2: { hrMin: 132, hrMax: 150, paceSlow: "05:55", paceFast: "05:27", rpe: "3-4" },
-    z3: { hrMin: 151, hrMax: 168, paceSlow: "05:26", paceFast: "04:31" },
-    z4: { hrMin: 169, hrMax: 174, paceSlow: "04:30", paceFast: "04:00" },
-    z5: { hrMin: 175, hrMax: 181, paceSlow: "03:59", paceFast: "03:45" },
-  },
-};
+// Private reference data is retrieved only for the authenticated account.
+const emptyRunBaseline=()=>({paceFastSecPerKm:0,paceSlowSecPerKm:0,hrMin:0,hrMax:0,label:"Geen persoonlijke referentie geladen"});
+const emptyRunProfile=()=>({date:"",vo2Max:0,restHr:0,threshold1:{hr:0,speedKmh:0},threshold2:{hr:0,speedKmh:0},maxAerobic:{hr:0,speedKmh:0},zones:{z2:{hrMin:0,hrMax:0,paceSlow:"—",paceFast:"—"}}});
+let Z2_RUN_BASELINE=emptyRunBaseline();
+let RUN_TEST_PROFILE=emptyRunProfile();
+let privateReferenceOwner=null;
+let activeDataOwner=null;
+async function loadPrivateRunReference(owner){
+ if(!owner)return;
+ const {getPrivateRunReference}=await loadSupabaseModule();
+ const {reference,error}=await getPrivateRunReference(owner);
+ if(error)throw error;
+ if(state.supabaseUser?.id!==owner||activeDataOwner!==owner)return;
+ if(reference?.test_profile&&reference?.baseline){
+  RUN_TEST_PROFILE=reference.test_profile;Z2_RUN_BASELINE=reference.baseline;privateReferenceOwner=owner;
+ }
+}
 const Z2_PERIODS = [1, 3, 6, 9, 12];
 const ANALYSIS_TABS = [
   { key: "z2", label: "Z2" },
@@ -1368,6 +1363,7 @@ function intensityProgressVerdict(kind, currentStats, previousStats) {
 }
 
 function renderIntensityReferenceCard(kind, currentStats, sessions) {
+  if(!privateReferenceOwner)return "";
   const config = INTENSITY_ANALYSIS_RULES[kind];
   const inTarget = currentStats.rows.filter((row) => row.paceSecPerKm >= config.paceMin && row.paceSecPerKm <= config.paceMax).length;
   const tooFast = currentStats.rows.filter((row) => row.paceSecPerKm && row.paceSecPerKm < config.paceMin).length;
@@ -3972,6 +3968,7 @@ function z2DataQualitySummary(groupKey, workouts) {
 }
 
 function renderZ2TestZoneCard(groupKey, currentStats, workouts) {
+  if(!privateReferenceOwner)return "";
   const zone = z2ZoneForGroup(groupKey);
   const zoneWorkouts = workoutsSinceTestDate(currentStats.workouts || workouts);
   const zoneStats = zoneWorkouts.length ? z2StatsForGroupWorkouts(zoneWorkouts, groupKey) : currentStats;
@@ -4092,6 +4089,7 @@ function z2HrComplianceForGroup(groupKey, workouts, zone) {
 }
 
 function runPaceZoneStatus(paceSecPerKm) {
+  if(!privateReferenceOwner)return "Geen persoonlijke temporeferentie";
   if (!paceSecPerKm) return "pace ontbreekt";
   if (paceSecPerKm > Z2_RUN_BASELINE.paceSlowSecPerKm) return "langzamer dan Z2-tempo";
   if (paceSecPerKm < Z2_RUN_BASELINE.paceFastSecPerKm) return "sneller dan Z2-tempo";
@@ -8579,6 +8577,13 @@ function explainAuthError(error) {
 }
 
 function setAuthGate(user = state.supabaseUser) {
+  const nextOwner=user?.id||null;
+  if(activeDataOwner!==nextOwner){
+    activeDataOwner=nextOwner;privateReferenceOwner=null;RUN_TEST_PROFILE=emptyRunProfile();Z2_RUN_BASELINE=emptyRunBaseline();
+    state.workouts=[];state.selectedWorkoutId=null;state.coachMessages=[];state.cloudLoaded=false;
+    if(els.coachMessages)els.coachMessages.textContent="";
+    if(els.appShell)els.appShell.hidden=true;
+  }
   v1Workspace.resetForUser(user?.id || null);
   v2.resetForUser(user?.id || null);
   if ((user?.id || null) !== state.logbookEntriesOwner) {
@@ -8746,7 +8751,11 @@ async function loadCloudWorkoutsIfUseful() {
     const { loadSupabaseWorkouts } = await loadSupabaseModule();
     const { workouts, error } = await loadSupabaseWorkouts();
     if (error) throw error;
-    applyCloudWorkouts(workouts, { allowEmptyReplace: false });
+    const owner=state.supabaseUser?.id;
+    if(!owner||owner!==activeDataOwner)return;
+    await loadPrivateRunReference(owner).catch(()=>{});
+    if(state.supabaseUser?.id!==owner||activeDataOwner!==owner)return;
+    applyCloudWorkouts(workouts, { allowEmptyReplace: true });
     state.cloudLoaded = true;
     render();
     updateSupabaseStatus(`${state.workouts.length} workout(s) actief uit ${workouts.length ? "Supabase" : "lokale cache"}.`, "ready");
@@ -10043,7 +10052,8 @@ async function handleSupabaseSignOut() {
     setAuthGate(null);
     updateAuthStatus("Uitgelogd.", "idle");
     updateSupabaseStatus("Uitgelogd bij Supabase.", "idle");
-    renderProfile();
+    render();
+    if(typeof window!=="undefined"&&window.location?.reload)window.location.reload();
   } catch (error) {
     updateSupabaseStatus(explainAuthError(error), "error");
   }
