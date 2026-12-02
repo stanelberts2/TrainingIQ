@@ -63,16 +63,14 @@ async function consent(req:Request){
  const owner=await ownerSession(req);if(!owner)return json({error:"owner_login_required"},401,cors);
  const body=await bodyJson(req,2048);
  if(body?.action==="revoke_all"){
-  const now=new Date().toISOString();
-  const r=await c.from("tiq_mcp_tokens").update({revoked_at:now}).eq("owner_id",owner).is("revoked_at",null);
-  const a=await c.from("tiq_mcp_requests").update({status:"denied",code_hash:null}).eq("owner_id",owner).eq("status","approved");
-  return r.error||a.error?json({error:"server_error"},503,cors):json({revoked:true},200,cors);
+  const r=await c.rpc("tiq_mcp_revoke",{p_owner:owner,p_client:null,p_token_hash:null});
+  return r.error||!r.data?json({error:"server_error"},503,cors):json({revoked:true},200,cors);
  }
  if(!isUuid(body?.request_id)||!["info","approve","deny"].includes(body?.action))return json({error:"invalid_request"},400,cors);
  const current=await c.from("tiq_mcp_requests").select("id,client_id,redirect_uri,state,resource,status,expires_at").eq("id",body.request_id).eq("resource",RESOURCE).eq("status","pending").gt("expires_at",new Date().toISOString()).maybeSingle();
  if(current.error||!current.data||!allowedRedirect(current.data.redirect_uri))return json({error:"expired_request"},400,cors);
  const r=current.data;
- if(body.action==="info")return json({app:"ChatGPT",scope:SCOPE,redirect_origin:new URL(r.redirect_uri).origin,expires_at:r.expires_at},200,cors);
+ if(body.action==="info")return json({app:"ChatGPT",scope:SCOPE,redirect_uri:r.redirect_uri,client_id:r.client_id,expires_at:r.expires_at},200,cors);
  const code=body.action==="approve"?randomToken():null;
  const patch=code?{status:"approved",owner_id:owner,code_hash:await hash(code),code_expires_at:new Date(Date.now()+120000).toISOString()}:{status:"denied",owner_id:owner,code_hash:null};
  const saved=await c.from("tiq_mcp_requests").update(patch).eq("id",r.id).eq("status","pending").gt("expires_at",new Date().toISOString()).select("id").maybeSingle();
@@ -100,10 +98,8 @@ async function revoke(req:Request){
  const p=uniqueParams(new URLSearchParams(await smallBody(req,8192)));
  if(!isUuid(p.client_id)||!validOpaque(p.token))return oauthError("invalid_request");
  const h=await hash(p.token);
- const [a,b]=await Promise.all([
- c.from("tiq_mcp_tokens").update({revoked_at:new Date().toISOString()}).eq("client_id",p.client_id).eq("access_hash",h).is("revoked_at",null),
- c.from("tiq_mcp_tokens").update({revoked_at:new Date().toISOString()}).eq("client_id",p.client_id).eq("refresh_hash",h).is("revoked_at",null)]);
- return a.error||b.error?oauthError("server_error",503):new Response(null,{status:200,headers:base});
+ const r=await c.rpc("tiq_mcp_revoke",{p_owner:null,p_client:p.client_id,p_token_hash:h});
+ return r.error||!r.data?oauthError("server_error",503):new Response(null,{status:200,headers:base});
 }
 Deno.serve(async(req:Request)=>{
  const url=new URL(req.url);const path=url.pathname;
