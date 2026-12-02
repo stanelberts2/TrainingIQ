@@ -43,7 +43,7 @@ class Query{
  }
 }
 export function createClient(){
- return {from:table=>new Query(table),auth:{getUser:async()=>({data:{user},error:null}),getSession:async()=>({data:{session:null},error:null}),signOut:async()=>{user=null;return {error:null};}},functions:{invoke:async(name)=>({data:name==="garmin-connection-check"?{status:"connected",range:{startDate:"2026-11-24",endDate:"2026-11-30"},sources:[{name:"hrv",state:"data",count:7},{name:"sleep",state:"empty",count:0}]}:{},error:null})}};
+ return {from:table=>new Query(table),rpc:async(name,args)=>{if(name!=="strength_finish_active_draft")return {data:"complete",error:null};const draft=(tables.strength_active_drafts||[]).find(r=>r.user_id===owner&&r.revision===args.p_expected_revision);if(!draft||draft.draft?.id!==args.p_session_id)return {data:null,error:{message:"revision changed"}};const finished_at=new Date().toISOString();const row={...draft.draft,user_id:owner,finished_at};(tables.strength_live_sessions||(tables.strength_live_sessions=[])).push(row);draft.draft=null;draft.revision="finished-revision";return {data:{id:row.id,finished_at,revision:draft.revision,draft:null},error:null};},auth:{getUser:async()=>({data:{user},error:null}),getSession:async()=>({data:{session:null},error:null}),signOut:async()=>{user=null;return {error:null};}},functions:{invoke:async(name)=>({data:name==="garmin-connection-check"?{status:"connected",range:{startDate:"2026-11-24",endDate:"2026-11-30"},sources:[{name:"hrv",state:"data",count:7},{name:"sleep",state:"empty",count:0}]}:{},error:null})}};
 }
 `;
 const browser=await chromium.launch({headless:true});
