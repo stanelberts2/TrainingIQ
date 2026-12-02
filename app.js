@@ -1,3 +1,4 @@
+import { createStrengthLog } from "./data/strengthLiveLog.js";
 import { isRacePaceWorkout, isCompromisedWorkout } from "./data/workoutIntent.js";
 import { mountWorkoutStructureReview } from "./data/workoutStructureReview.js";
 import {localSyncDay,dailySyncKey,dailySyncDue} from "./data/dailySyncPolicy.js";
@@ -45,6 +46,7 @@ import {
   sortWorkoutsByDate,
 } from "./data/workoutStore.js";
 
+const strengthLog = createStrengthLog(document.getElementById("strengthLiveLog"));
 const TEMP_DISABLE_AUTH_GATE = false;
 
 const state = {
@@ -8602,6 +8604,7 @@ function setAuthGate(user = state.supabaseUser) {
     if(els.workoutForm?.reset)els.workoutForm.reset();
     if(els.appShell)els.appShell.hidden=true;
   }
+  strengthLog.resetForUser(user?.id || null);
   v1Workspace.resetForUser(user?.id || null);
   v2.resetForUser(user?.id || null);
   if ((user?.id || null) !== state.logbookEntriesOwner) {
