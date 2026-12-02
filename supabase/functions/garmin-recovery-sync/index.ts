@@ -3,6 +3,7 @@ import {collectRecovery} from "./recoveryCore.js";
 import {collectActivitySummaries} from "./activityAudit.js";
 import {fetchFitAudit} from "./fitAudit.js";
 import {decodeFitArchive} from "./fitDecoder.ts";
+import {fetchGarminZones} from "./heartRateZones.js";
 const headers={"Content-Type":"application/json","Cache-Control":"no-store"};
 const reply=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers});
 Deno.serve(async(req:Request)=>{
@@ -29,11 +30,23 @@ Deno.serve(async(req:Request)=>{
    if(result.error)throw Error("activity_summary_write_failed");
    });
    if(!["complete","partial"].includes(audit.status))return audit;
+   let zone_status="not_due";
+   try{
+    const previous=await c.from("garmin_hr_zone_snapshot").select("fetched_at,status").eq("user_id",job.user_id).maybeSingle();
+    if(previous.error)throw Error("zone_query_failed");
+    if(!previous.data||Date.now()-Date.parse(previous.data.fetched_at)>86400000){
+     const result=await fetchGarminZones(token);zone_status=result.status;
+     if(result.status==="complete"||previous.data?.status!=="complete"){
+      const saved=await c.from("garmin_hr_zone_snapshot").upsert({user_id:job.user_id,status:result.status,zones:result.zones,fetched_at:new Date().toISOString()},{onConflict:"user_id"});
+      if(saved.error)throw Error("zone_save_failed");
+     }
+     if([401,429].includes(result.httpStatus??0))return {...audit,zone_status,fit_status:"rate_or_auth_limit",fit_processed:0,stream_processed:0};
+    }
+   }catch{zone_status="failed";}
    let fit_status="complete",fit_processed=0,stream_processed=0;
    try{
-    const since=new Date(Date.parse(job.end_date+"T00:00:00Z")-91*86400000).toISOString().slice(0,10);
     const [activities,processed,streams]=await Promise.all([
-     c.from("garmin_activity_summary").select("activity_id,start_local").eq("user_id",job.user_id).gte("start_local",since+"T00:00:00").order("start_local",{ascending:false}).limit(1000),
+     c.from("garmin_activity_summary").select("activity_id,start_local").eq("user_id",job.user_id).order("start_local",{ascending:false}).limit(1000),
      c.from("garmin_fit_audit").select("activity_id,status,fetched_at").eq("user_id",job.user_id).order("fetched_at",{ascending:false}).limit(1000),
      c.from("garmin_fit_streams").select("activity_id,status,fetched_at").eq("user_id",job.user_id).order("fetched_at",{ascending:false}).limit(1000)
     ]);
@@ -56,7 +69,7 @@ Deno.serve(async(req:Request)=>{
      if([401,429].includes(result.httpStatus??0)){fit_status="rate_or_auth_limit";break;}
     }
    }catch{fit_status="failed";}
-   return {...audit,fit_status,fit_processed,stream_processed};
+   return {...audit,fit_status,fit_processed,stream_processed,zone_status};
   });
  }catch{result={status:"failed",sources:[]};}
  const status=["complete","partial"].includes(result.status)?result.status:"failed";
