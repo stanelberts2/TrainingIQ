@@ -1,6 +1,6 @@
 // Preview labels only. No mutation of workout records or existing performance analyses.
 const numeric=v=>v===null||v===undefined||v===""?null:Number.isFinite(Number(v))?Number(v):null;
-export function recognizeSourceWorkout(w){
+export function recognizeSourceWorkout(w,context={}){
  const title=String(w.title??"").toLowerCase().replace(/[_-]/g," ");
  const type=String(w.workout_type??"").toLowerCase().replace(/[_-]/g," ");
  const text=title+" "+type,hr=numeric(w.avg_hr),sport=w.sport||"other";
@@ -21,7 +21,12 @@ export function recognizeSourceWorkout(w){
  if(easy){
   const label=long?"Long run":"Easy / Z2";
   if(hr===null||hr<35||hr>230)return out(label,"review","Naam passend; hartslag ontbreekt of is ongeldig");
-  if(hr>150)return out(label,"review","Naam passend; gemiddelde HF boven persoonlijke controlegrens (150), geen zonediagnose");
+  const z2=context.runningZone2;
+  if(z2&&Number.isFinite(z2.lower)&&Number.isFinite(z2.upper)){
+   if(hr>z2.upper||hr<z2.lower)return out(label,"review","Naam passend; gemiddelde HF buiten ingestelde Garmin Z2 ("+z2.lower+"–"+z2.upper+"), geen zonediagnose");
+   return out(label,"high","Naam passend; gemiddelde HF binnen ingestelde Garmin Z2");
+  }
+  if(hr>150)return out(label,"review","Naam passend; gemiddelde HF boven bestaande controlegrens (150), geen zonediagnose");
   return out(label,"high","Naam passend; gemiddelde HF niet boven controlegrens");
  }
  if(/\b(intervals?|intervallen|tempo|fartlek)\b|\b\d+\s*[x×]\s*\d+/.test(text))return out("Interval / tempo","review","Intervalstructuur/naam; intensiteit niet bewezen");

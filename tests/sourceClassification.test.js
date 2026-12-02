@@ -14,3 +14,10 @@ test("heart rate alone is not evidence of Z2 or threshold",()=>{
  assert.equal(classify({sport:"running",title:"Easy run",avg_hr:null}).confidence,"review");
  assert.equal(classify({sport:"running",title:"6 x 1000",avg_hr:170}).label,"Interval / tempo");
 });
+
+test("preview uses provided sport-specific Garmin range without changing legacy behavior",()=>{
+ const w={sport:"running",title:"Easy run",avg_hr:152};
+ assert.equal(classify(w).confidence,"review");
+ assert.equal(classify(w,{runningZone2:{lower:130,upper:154}}).confidence,"high");
+ assert.equal(classify({...w,avg_hr:128},{runningZone2:{lower:130,upper:154}}).confidence,"review");
+});
