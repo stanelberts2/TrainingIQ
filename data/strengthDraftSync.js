@@ -1,0 +1,4 @@
+// Stable comparison: Postgres JSONB can reorder object keys.
+export function draftFingerprint(value){if(value===null||typeof value!=="object")return JSON.stringify(value??null);if(Array.isArray(value))return "["+value.map(draftFingerprint).join(",")+"]";return "{"+Object.keys(value).sort().map(k=>JSON.stringify(k)+":"+draftFingerprint(value[k])).join(",")+"}";}
+export function snapshotDraft(draft){if(!draft)return null;return JSON.parse(JSON.stringify({id:draft.id,title:draft.title,started_at:draft.started_at,exercises:draft.exercises}));}
+export function reconcileDraft(local,remote,base){const l=draftFingerprint(local),r=draftFingerprint(remote?.draft??null);if(!remote)return local?"push":"same";if(l===r)return "same";if(base?.revision===remote.revision&&base?.fingerprint===r)return "push";if(base?.fingerprint===l)return "pull";if(!base&&!local)return "pull";return "conflict";}

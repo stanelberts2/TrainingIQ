@@ -1,0 +1,6 @@
+import test from "node:test";import assert from "node:assert/strict";import {draftFingerprint,snapshotDraft,reconcileDraft} from "../data/strengthDraftSync.js";
+const a={id:"a",title:"A",exercises:[]},b={id:"b",title:"B",exercises:[]};
+test("key order does not cause conflict",()=>{assert.equal(draftFingerprint(a),draftFingerprint({exercises:[],title:"A",id:"a"}));});
+test("new device restores remote; unsynced local is preserved on competing edits",()=>{assert.equal(reconcileDraft(null,{revision:"1",draft:a},null),"pull");assert.equal(reconcileDraft(b,{revision:"1",draft:a},null),"conflict");});
+test("known revision permits local edit but remote change pulls or conflicts",()=>{const base={revision:"1",fingerprint:draftFingerprint(a)};assert.equal(reconcileDraft(b,{revision:"1",draft:a},base),"push");assert.equal(reconcileDraft(a,{revision:"2",draft:b},base),"pull");assert.equal(reconcileDraft({...a,title:"local"},{revision:"2",draft:b},base),"conflict");assert.equal(reconcileDraft(a,{revision:"2",draft:null},base),"pull");});
+test("snapshot strips unrelated metadata",()=>{assert.deepEqual(snapshotDraft({id:"a",title:"A",started_at:"2026-12-01",exercises:[],user_id:"x"}),{id:"a",title:"A",started_at:"2026-12-01",exercises:[]});});
