@@ -21,8 +21,8 @@ Deno.serve(async(req:Request)=>{
  const owner=claim.data?.[0]?.user_id;if(claim.error||!owner)return reply({error:"unauthorized"},401);
  const purpose=await c.from("trainingiq_provider_refresh_jobs").select("kind").eq("id",body.job_id).eq("user_id",owner).single();
  if(purpose.error)return reply({error:"job_lookup_failed"},500);
- if(purpose.data.kind==="webhook_check"){
-  let status="failed",subscription_count=null;
+ if(["webhook_check","webhook_repair"].includes(purpose.data.kind)){
+  let status="failed",subscription_count:null|number=null,subscription_id:null|string=null;
   try{
    const clientId=Deno.env.get("STRAVA_CLIENT_ID"),clientSecret=Deno.env.get("STRAVA_CLIENT_SECRET");
    if(!clientId||!clientSecret)status="not_configured";
@@ -32,13 +32,23 @@ Deno.serve(async(req:Request)=>{
     const url="https://www.strava.com/api/v3/push_subscriptions?"+new URLSearchParams({client_id:clientId,client_secret:clientSecret});
     const response=await fetch(url,{headers:{Accept:"application/json"},redirect:"error",signal:AbortSignal.timeout(10000)});
     if(!response.ok)throw Error("subscription_request_failed");
-    const rows=await response.json();if(!Array.isArray(rows)||rows.length>10)throw Error("unexpected_subscription_response");
-    subscription_count=rows.length;
+    let rows=await response.json();if(!Array.isArray(rows)||rows.length>10)throw Error("unexpected_subscription_response");
     const expected=Deno.env.get("SUPABASE_URL")!.replace(/\/$/,"")+"/functions/v1/strava-webhook";
-    status=rows.length===0?"missing":rows.some(r=>r.callback_url===expected)?"configured":"other_callback";
+    if(rows.length===0&&purpose.data.kind==="webhook_repair"){
+     const verify=Deno.env.get("STRAVA_VERIFY_TOKEN");if(!verify)throw Error("missing_verification_config");
+     const creation=await fetch("https://www.strava.com/api/v3/push_subscriptions",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:new URLSearchParams({client_id:clientId,client_secret:clientSecret,callback_url:expected,verify_token:verify}),redirect:"error",signal:AbortSignal.timeout(15000)});
+     if(!creation.ok)throw Error("subscription_creation_failed");
+     const confirmed=await fetch(url,{headers:{Accept:"application/json"},redirect:"error",signal:AbortSignal.timeout(10000)});
+     if(!confirmed.ok)throw Error("subscription_confirmation_failed");
+     rows=await confirmed.json();if(!Array.isArray(rows)||rows.length>10)throw Error("unexpected_subscription_response");
+    }
+    subscription_count=rows.length;
+    const match=rows.find(r=>r.callback_url===expected&&/^\d{1,24}$/.test(String(r.id)));
+    subscription_id=match?String(match.id):null;
+    status=rows.length===0?"missing":match?"configured":"other_callback";
    }
   }catch{status="failed";}
-  const saved=await c.from("trainingiq_strava_webhook_audit").upsert({user_id:owner,status,subscription_count,checked_at:new Date().toISOString()},{onConflict:"user_id"});
+  const saved=await c.from("trainingiq_strava_webhook_audit").upsert({user_id:owner,status,subscription_count,subscription_id,checked_at:new Date().toISOString()},{onConflict:"user_id"});
   const done=await c.from("trainingiq_provider_refresh_jobs").update({status:saved.error||status==="failed"?"failed":"complete",finished_at:new Date().toISOString(),result:{webhook_status:status,subscription_count}}).eq("id",body.job_id).eq("status","running");
   return done.error||saved.error?reply({error:"status_write_failed"},500):reply({status});
  }
