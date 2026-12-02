@@ -1,0 +1,3 @@
+import test from "node:test";import assert from "node:assert/strict";import {blankSet,validSet,totals,previousSets,finishable} from "../data/strengthLogModel.js";
+test("only completed valid sets count",()=>{const a={...blankSet(),kg:100,reps:5,done:true};const b={...a,done:false};assert.deepEqual(totals([{sets:[a,b]}]),{count:1,total:2,volume:500});assert.equal(validSet({...a,reps:0}),false);assert.equal(finishable([{sets:[b]}]),false);});
+test("previous sets are suggestions, never completed",()=>{const s={...blankSet(),kg:105,reps:5,done:true};assert.deepEqual(previousSets([{exercises:[{name:"Squat",sets:[s]}]}]," squat "),[{...blankSet(),kg:105,reps:5}]);});
