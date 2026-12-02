@@ -16,7 +16,7 @@ export function exactCrossSourceDuplicates(rows){
  for(const r of rows){
   const time=String(value(r,"start_time","startTime")??"");
   if(!r.id||!r.date||!r.sport||!allowed.has(r.source)||!/^\d{2}:\d{2}:\d{2}(?:\.0+)?$/.test(time)||time.startsWith("00:00:00"))continue;
-  const key=[r.user_id??r.userId??"",r.date,r.sport,time.slice(0,8)].join("|");
+  const key=[r.user_id??r.userId??"",r.date,classifyV2Workout(r).sport,time.slice(0,8)].join("|");
   if(!groups.has(key))groups.set(key,[]);
   groups.get(key).push(r);
  }
@@ -26,10 +26,46 @@ export function exactCrossSourceDuplicates(rows){
   const da=num(value(a,"duration_min","durationMin")),db=num(value(b,"duration_min","durationMin"));
   const ka=num(value(a,"distance_km","distanceKm")),kb=num(value(b,"distance_km","distanceKm"));
   if(da===null||db===null||da<=0||db<=0||Math.abs(da-db)>1||ka===null||kb===null||ka<0||kb<0||Math.abs(ka-kb)>0.020000001)continue;
-  if((ka===0)!==(kb===0)||((a.sport==="running"||a.sport==="hyrox")&&ka<=0))continue;
+  if((ka===0)!==(kb===0)||(classifyV2Workout(a).sport==="running"&&ka<=0))continue;
   const detail=r=>(r.workout_segments??r.segments??[]).length;
   const primary=detail(a)!==detail(b)?(detail(a)>detail(b)?a:b):a.source==="strava"?a:b.source==="strava"?b:a.source==="garmin"?a:b;
   const secondary=primary===a?b:a;hidden.add(secondary.id);pairs.push({primary,secondary});
  }
  return {rows:rows.filter(r=>!hidden.has(r.id)),pairs};
+}
+
+// Display classification only: never rewrites source records or legacy performance analyses.
+export function classifyV2Workout(row){
+ const title=String(row.title??"").toLowerCase();
+ const type=String(row.workout_type??row.workoutType??"").toLowerCase();
+ const text=(title+" "+type).replace(/[_-]/g," ");
+ const sport=row.sport||"other";
+ const compromised=/\bcompromis(?:e|ed|ing|sed)\b/.test(text);
+ const hybrid=sport==="hyrox"||/\bhyrox\b/.test(text)||compromised;
+ if(hybrid){
+  const sim=/\b(?:sim|simulation|simulatie)\b/.test(text);
+  const race=/\b(?:wedstrijd|competition|doubles? open|duo open|solo open|men open|women open)\b/.test(text)||/\bhyrox\b.*\brace\b/.test(text)&&!/\brace\s*pace\b/.test(text);
+  return {sport:"hyrox",label:compromised?"Compromised running":sim?"HYROX-simulatie":race?"HYROX-wedstrijd":"HYROX-training"};
+ }
+ if(sport==="running"){
+  if(/\b(?:threshold|treshold|drempel|over\s*unders?)\b/.test(text))return {sport,label:"Threshold"};
+  if(/\b(?:vo2\s*max|vo2|v02\s*max|v02)\b/.test(text))return {sport,label:"VO2max"};
+  if(/\b(?:race\s*pace|rp)\b/.test(text))return {sport,label:"Race pace"};
+  if(/\b(?:intervals?|intervallen)\b/.test(text))return {sport,label:"Interval · intensiteit controleren"};
+  if(/\b(?:z2|zone\s*2|easy\s+run|long\s*run)\b/.test(text)){
+   const hr=num(row.avg_hr??row.avgHr);
+   return {sport,label:hr===null||hr<=0?"Easy/Z2 · hartslag ontbreekt":hr>150?"Easy/Z2 · hartslag controleren":"Easy/Z2"};
+  }
+  if(/\btempo\b/.test(text))return {sport,label:"Tempo · intensiteit controleren"};
+ }
+ return {sport,label:String(row.workout_type??row.workoutType??"—")};
+}
+
+export function v2SourceQuality(rows){
+ const running=rows.filter(r=>classifyV2Workout(r).sport==="running");
+ return {
+  missingDuration:rows.filter(r=>!(num(r.duration_min??r.durationMin)>0)),
+  missingRunningDistance:running.filter(r=>!(num(r.distance_km??r.distanceKm)>0)),
+  missingRunningHr:running.filter(r=>{const hr=num(r.avg_hr??r.avgHr);return hr===null||hr<35||hr>230;})
+ };
 }
