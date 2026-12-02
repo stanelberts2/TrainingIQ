@@ -201,7 +201,7 @@ function normalizeLapLike(lap = {}) {
     effortGoal: lap.effortGoal || lap.effort_goal || "",
     startOffsetSeconds: numberOrZero(lap.startOffsetSeconds ?? lap.start_offset_seconds ?? lap.startOffset),
     durationSeconds: numberOrZero(lap.durationSeconds ?? lap.duration_seconds ?? lap.duration),
-    distanceMeters: numberOrZero(lap.distanceMeters ?? lap.distance_meters ?? lap.distance),
+    distanceMeters: normalizedLapDistance(lap, rawPayload, sourceMetadata),
     avgHr: hrFromKnownFields([lap, rawPayload, sourceMetadata], AVG_HR_FIELDS),
     maxHr: hrFromKnownFields([lap, rawPayload, sourceMetadata], MAX_HR_FIELDS),
     avgPace: String(lap.avgPace || lap.avg_pace || ""),
@@ -292,4 +292,15 @@ export function intervalsIcuSourceKind(arrayName = "") {
   if (INTERVALS_MANUAL_ARRAY_NAMES.has(normalized)) return ANALYSIS_LAP_SOURCES.INTERVALS_ICU_MANUAL;
   if (INTERVALS_AUTOMATIC_ARRAY_NAMES.has(normalized)) return ANALYSIS_LAP_SOURCES.AUTOMATIC;
   return "";
+}
+
+// Legacy Intervals.icu JSON normalizer multiplied every sub-500m value by 1000.
+// Recover only clearly impossible running-like speeds with explicit provider provenance;
+// do not rescale legitimate meter values or other providers.
+function normalizedLapDistance(lap,raw,meta){
+ const d=numberOrZero(lap.distanceMeters??lap.distance_meters??lap.distance);
+ const t=numberOrZero(lap.durationSeconds??lap.duration_seconds??lap.duration);
+ const source=String(raw.source||meta.provider||"").toLowerCase();
+ if(source==="intervals_icu"&&d>=1000&&d<500000&&t>0&&d/t>100&&d/1000/t<=15)return d/1000;
+ return d;
 }

@@ -11,6 +11,7 @@ export const ANALYSIS_ROUTES = {
   THRESHOLD_TIME_REPEATS: "threshold_time_repeats",
   THRESHOLD_OVER_UNDER: "threshold_over_under",
   RACE_RUN: "race_run",
+  RACE_PACE: "race_pace",
   UNSUPPORTED: "unsupported",
 };
 
@@ -48,6 +49,12 @@ export function getWorkoutAnalysisRoute(workout = {}) {
     });
   }
 
+  if (classification.family === "race_pace") {
+    return routeResult({workout,classification,lapSelection,family:"race_pace",subtype,analysisRoute:ANALYSIS_ROUTES.RACE_PACE,reasons:[...reasons,"explicit_race_pace"]});
+  }
+  if (classification.family === "hyrox" && /compromis/i.test(workout.title||"")) {
+    return routeResult({workout,classification,lapSelection,family:"hyrox",subtype,reasons:[...reasons,"compromised_training"]});
+  }
   if (subtype === "run" && isRaceRun(workout, context, classification)) {
     return routeResult({
       workout,

@@ -412,3 +412,19 @@ export function watchAuthChanges(callback){
  const client=getSupabaseClient();
  return client?.auth.onAuthStateChange?.((event,session)=>{setTimeout(()=>callback(event,session?.user||null),0);});
 }
+
+export async function getWorkoutStructureReview(owner,workoutId){
+ const client=getSupabaseClient();
+ if(!client||!owner||!workoutId)return {source:null,saved:null,error:new Error("Geen sessie")};
+ const [source,saved]=await Promise.all([
+  client.from("trainingiq_workout_review_source").select("garmin_title,garmin_laps,strava_description").eq("user_id",owner).eq("workout_id",workoutId).maybeSingle(),
+  client.from("trainingiq_compromised_structure").select("description,blocks,updated_at").eq("user_id",owner).eq("workout_id",workoutId).maybeSingle()
+ ]);
+ return {source:source.data||null,saved:saved.data||null,error:source.error||saved.error};
+}
+export async function saveCompromisedStructure(owner,workoutId,description,blocks){
+ const client=getSupabaseClient();
+ if(!client||!owner||!workoutId)return {error:new Error("Geen sessie")};
+ const {data,error}=await client.from("trainingiq_compromised_structure").upsert({user_id:owner,workout_id:workoutId,description,blocks,updated_at:new Date().toISOString()},{onConflict:"user_id,workout_id"}).select("updated_at").single();
+ return {data,error};
+}

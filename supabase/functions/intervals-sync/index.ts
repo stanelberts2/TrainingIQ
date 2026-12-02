@@ -335,7 +335,7 @@ function mapIntervalsIcuLap(row: Record<string, any>, index: number, sourceArray
     "seconds",
     "Time",
   ]);
-  const distanceMeters = distanceMetersFromAny(row, ["distance", "Distance", "total_distance"]);
+  const distanceMeters = numberFromAny(row, ["distance", "Distance", "total_distance"]); // JSON activity-detail distance is in meters, including short intervals.
   const avgHr = Math.round(numberFromAny(row, ["average_heartrate", "avg_hr", "Average HR", "Avg HR", "hr"]));
   const maxHr = Math.round(numberFromAny(row, ["max_heartrate", "max_hr", "Max HR"]));
   const avgWatts = Math.round(numberFromAny(row, ["weighted_average_watts", "avg_watts", "Average Watts", "power", "watts"]));

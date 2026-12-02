@@ -1,9 +1,10 @@
+import { isRacePaceWorkout, isCompromisedWorkout } from "./workoutIntent.js";
 import { getPreferredAnalysisLaps } from "./analysisLaps.js";
 
 export const Z2_RUN_HR_MAX = 150;
 const SUSTAINED_HIGH_HR_SECONDS = 10 * 60;
 
-const FAMILY_VALUES = new Set(["z2", "threshold", "vo2", "vo2max", "hyrox", "race", "strength", "recovery", "general", "excluded"]);
+const FAMILY_VALUES = new Set(["z2", "threshold", "vo2", "vo2max", "hyrox", "race", "race_pace", "strength", "recovery", "general", "excluded"]);
 
 export function classifyWorkout(workout = {}) {
   const context = workout.rawPayload?.reviewContext || {};
@@ -34,7 +35,7 @@ export function classifyWorkout(workout = {}) {
   let subtype = inferredSubtype(workout, evidence);
 
   if (override && override !== family) {
-    if (override === "z2" && (evidence.threshold || evidence.vo2 || evidence.hyrox || evidence.race)) {
+    if (override === "z2" && (evidence.threshold || evidence.vo2 || evidence.hyrox || evidence.race || evidence.racePace)) {
       reasons.push("override_conflict");
       if (evidence.threshold) reasons.push("threshold_detected");
       if (evidence.vo2) reasons.push("vo2_detected");
@@ -89,7 +90,7 @@ export function isEligibleZ2Bike(workout) {
   return (!override || override === "z2")
     && !evidence.manualExclusion
     && !evidence.vo2 && !evidence.threshold && !evidence.hyrox
-    && !evidence.race && !evidence.intensiveStructure;
+    && !evidence.race && !evidence.racePace && !evidence.intensiveStructure;
 }
 
 export function isEligibleZ2Run(workout) {
@@ -121,7 +122,7 @@ function applyZ2RunEligibilityRules({ workout, evidence, dataQuality, reasons, a
   if (evidence.threshold) reasons.push("threshold_detected");
   if (evidence.vo2) reasons.push("vo2_detected");
   if (evidence.hyrox) reasons.push("hyrox_detected");
-  if (evidence.race) reasons.push("race_detected");
+  if (evidence.race || evidence.racePace) reasons.push("race_detected");
   if (evidence.ergOrBike) reasons.push("bike_ski_row_detected");
   if (evidence.intensiveStructure) reasons.push("wrong_training_type");
   if (!evidence.fullZ2Intent) reasons.push("not_full_z2_session");
@@ -149,6 +150,8 @@ function needsZ2HeartRateReview(workout, laps) {
 
 function inferredFamily(evidence, override) {
   if (override && override !== "z2") return override;
+  if (evidence.compromised) return "hyrox";
+  if (evidence.racePace) return "race_pace";
   if (evidence.race) return "race";
   if (evidence.hyrox) return "hyrox";
   if (evidence.vo2) return "vo2";
@@ -220,6 +223,8 @@ function workoutEvidence(workout) {
     manualExclusion: Boolean(context.excludeFromAnalysis || context.reviewStatus === "excluded" || context.dataCheckStatus === "excluded"),
     threshold,
     vo2,
+    racePace: isRacePaceWorkout(workout),
+    compromised: isCompromisedWorkout(workout),
     race,
     hyrox,
     strength,
