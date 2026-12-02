@@ -1,5 +1,6 @@
 import {createClient} from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import {collectRecovery} from "./recoveryCore.js";
+import {collectActivitySummaries} from "./activityAudit.js";
 const headers={"Content-Type":"application/json","Cache-Control":"no-store"};
 const reply=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers});
 Deno.serve(async(req:Request)=>{
@@ -19,7 +20,11 @@ Deno.serve(async(req:Request)=>{
     const d=await c.from("garmin_recovery_daily").upsert(daily.map(row=>({...row,source,user_id:job.user_id,fetched_at})),{onConflict:"user_id,source,calendar_date"});
     if(d.error)throw Error("daily_write_failed");
    }
-  });
+  },fetch,async(token:string)=>collectActivitySummaries(token,job.start_date,job.end_date,async(rows)=>{
+   const fetched_at=new Date().toISOString();
+   const result=await c.from("garmin_activity_summary").upsert(rows.map(row=>({...row,user_id:job.user_id,fetched_at})),{onConflict:"user_id,activity_id"});
+   if(result.error)throw Error("activity_summary_write_failed");
+  }));
  }catch{result={status:"failed",sources:[]};}
  const status=["complete","partial"].includes(result.status)?result.status:"failed";
  const done=await c.from("garmin_sync_jobs").update({status,finished_at:new Date().toISOString(),result}).eq("id",body.job_id).eq("status","running");
