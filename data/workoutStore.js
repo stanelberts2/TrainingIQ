@@ -8,54 +8,16 @@ import {
 
 const STORAGE_KEY = "trainiq-clean-workouts";
 
-export function loadWorkouts() {
-  const stored = localStorage.getItem(STORAGE_KEY);
-  if (!stored) return normalizeWorkouts(seedWorkouts);
-
-  try {
-    const parsed = JSON.parse(stored);
-    if (!Array.isArray(parsed)) return normalizeWorkouts(seedWorkouts);
-    const cleaned = cleanWorkouts(normalizeWorkouts(parsed));
-    if (cleaned.length !== parsed.length) saveWorkouts(cleaned);
-    return cleaned;
-  } catch {
-    return normalizeWorkouts(seedWorkouts);
-  }
+// Workouts are session-memory only. Legacy disk cache is removed only after cloud load
+// has confirmed that a server copy exists, or when the owner explicitly signs out.
+let sessionWorkouts=[];
+export function loadWorkouts(){return sessionWorkouts;}
+export function saveWorkouts(workouts){sessionWorkouts=cleanWorkouts(normalizeWorkouts(workouts));}
+export function clearWorkoutSession(){sessionWorkouts=[];}
+export function clearLegacyWorkoutCache(){
+ try{localStorage.removeItem(STORAGE_KEY);localStorage.removeItem(STORAGE_KEY+"-truncated");}catch{}
 }
-
-export function saveWorkouts(workouts) {
-  const cleaned = cleanWorkouts(normalizeWorkouts(workouts));
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(cleaned));
-    return;
-  } catch (error) {
-    if (!isStorageQuotaError(error)) throw error;
-  }
-
-  const compact = compactWorkoutsForStorage(cleaned);
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(compact));
-    return;
-  } catch (error) {
-    if (!isStorageQuotaError(error)) throw error;
-  }
-
-  const recentCompact = compact.slice(0, 250);
-  try {
-    localStorage.removeItem(STORAGE_KEY);
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(recentCompact));
-    localStorage.setItem(`${STORAGE_KEY}-truncated`, new Date().toISOString());
-  } catch (error) {
-    if (!isStorageQuotaError(error)) throw error;
-    console.warn("TrainIQ lokale cache is te groot; Supabase blijft de bron van waarheid.", error);
-  }
-}
-
-export function resetWorkouts() {
-  const workouts = normalizeWorkouts(seedWorkouts);
-  saveWorkouts(workouts);
-  return workouts;
-}
+export function resetWorkouts(){sessionWorkouts=[];return [];}
 
 export function createManualWorkout(formData, currentWorkouts = loadWorkouts()) {
   const workout = normalizeManualWorkout(formData);
