@@ -1,14 +1,15 @@
 import {createClient} from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import {getValidStravaToken} from "../_shared/strava_client.js";
+import {mapStravaActivityToWorkoutRows} from "../_shared/strava_mapper.js";
 import {normalizeStrava,normalizeIntervals,deduplicate,recentRange} from "./sourceSummary.js";
 const reply=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{"Content-Type":"application/json","Cache-Control":"no-store"}});
-async function fetchJson(url:string,authorization:string){
+async function fetchJson(url:string,authorization:string,expectArray=true){
  const r=await fetch(url,{headers:{Authorization:authorization,Accept:"application/json"},redirect:"error",signal:AbortSignal.timeout(15000)});
  if(!r.ok)throw Error("provider_http_"+r.status);
  const length=Number(r.headers.get("content-length"));if(length>2_000_000)throw Error("too_large");
  const reader=r.body?.getReader();if(!reader)throw Error("missing_body");let total=0;const chunks=[];try{for(;;){const {done,value}=await reader.read();if(done)break;total+=value.length;if(total>2_000_000){await reader.cancel();throw Error("too_large");}chunks.push(value);}}finally{reader.releaseLock();}
  const bytes=new Uint8Array(total);let offset=0;for(const x of chunks){bytes.set(x,offset);offset+=x.length;}
- const body=JSON.parse(new TextDecoder().decode(bytes));if(!Array.isArray(body)||body.length>2000)throw Error("unexpected_response");return body;
+ const body=JSON.parse(new TextDecoder().decode(bytes));if(expectArray?(!Array.isArray(body)||body.length>2000):(!body||typeof body!=="object"||Array.isArray(body)))throw Error("unexpected_response");return body;
 }
 Deno.serve(async(req:Request)=>{
  if(req.method!=="POST")return reply({error:"method_not_allowed"},405);
@@ -19,7 +20,7 @@ Deno.serve(async(req:Request)=>{
  const owner=claim.data?.[0]?.user_id;if(claim.error||!owner)return reply({error:"unauthorized"},401);
  const result:Record<string,unknown>={};let successful=0;
  for(const provider of ["strava","intervals_icu"]){
-  const checked_at=new Date().toISOString();let status="failed",records=0;
+  const checked_at=new Date().toISOString();let status="failed",records=0,appended=0;
   try{
    let raw:any[]=[],normalized:any[]=[];
    if(provider==="strava"){
@@ -29,6 +30,31 @@ Deno.serve(async(req:Request)=>{
      const token=await getValidStravaToken(c,d.data);const {start}=recentRange();
      raw=await fetchJson("https://www.strava.com/api/v3/athlete/activities?per_page=100&page=1&after="+Math.floor(Date.parse(start+"T00:00:00Z")/1000),"Bearer "+token);
      normalized=raw.map(normalizeStrava);status=normalized.some(x=>!x)||raw.length===100?"partial":"complete";
+     // Import missing source IDs only. Existing workouts, manual reviews and laps remain intact.
+     const ids=deduplicate(normalized).map(r=>r.activity_id);
+     if(ids.length){
+      const existing=await c.from("workouts").select("external_id").eq("user_id",owner).eq("source","strava").in("external_id",ids);
+      if(existing.error)throw Error("existing_lookup_failed");
+      const seen=new Set((existing.data||[]).map(r=>r.external_id)),missing=ids.filter(id=>!seen.has(id));
+      if(missing.length>2)status="partial";
+      for(const id of missing.slice(0,2)){
+       try{
+        const base="https://www.strava.com/api/v3/activities/"+id,auth="Bearer "+token;
+        const activity=await fetchJson(base+"?include_all_efforts=true",auth,false);
+        if(String(activity.id)!==id)throw Error("activity_id_mismatch");
+        const laps=await fetchJson(base+"/laps",auth);
+        const streams=await fetchJson(base+"/streams?keys=time,distance,heartrate,velocity_smooth,altitude,grade_smooth,temp&key_by_type=true",auth,false);
+        const mapped=mapStravaActivityToWorkoutRows(activity,laps,owner,streams);
+        // Keep the existing mapped training metrics, omit location fields from newly imported raw records.
+        const rawActivity={...mapped.workout.raw_payload.strava_activity};
+        for(const k of ["map","start_latlng","end_latlng","location_city","location_state","location_country","athlete","photos","segment_efforts","best_efforts"])delete rawActivity[k];
+        mapped.workout.raw_payload.strava_activity=rawActivity;
+        const saved=await c.rpc("insert_new_strava_workout",{p_user_id:owner,p_workout:mapped.workout,p_laps:mapped.laps});
+        if(saved.error)throw Error("new_workout_write_failed");
+        if(saved.data===true)appended++;
+       }catch{status="partial";}
+      }
+     }
     }
    }else{
     const key=Deno.env.get("INTERVALS_ICU_API_KEY");const athlete=String(Deno.env.get("INTERVALS_ICU_ATHLETE_ID")||"0").trim();
@@ -46,7 +72,7 @@ Deno.serve(async(req:Request)=>{
   }catch{status="failed";}
   const prior=await c.from("trainingiq_provider_refresh_status").select("last_success_at").eq("user_id",owner).eq("provider",provider).maybeSingle();
   const saved=await c.from("trainingiq_provider_refresh_status").upsert({user_id:owner,provider,status,checked_at,last_success_at:status==="complete"?checked_at:prior.data?.last_success_at??null,records},{onConflict:"user_id,provider"});
-  result[provider]={status:saved.error?"status_write_failed":status,records};
+  result[provider]={status:saved.error?"status_write_failed":status,records,appended};
  }
  const status=successful===2&&Object.values(result).every((v:any)=>v.status==="complete")?"complete":successful?"partial":"failed";
  const done=await c.from("trainingiq_provider_refresh_jobs").update({status,finished_at:new Date().toISOString(),result}).eq("id",body.job_id).eq("status","running");
