@@ -37,6 +37,7 @@ create function public.tiq_mcp_exchange(p_grant text,p_client uuid,p_resource te
 returns boolean language plpgsql security invoker set search_path=pg_catalog as $$
 declare v_owner uuid;
 begin
+ perform pg_advisory_xact_lock(52631244);
  if p_grant='authorization_code' then
   update public.tiq_mcp_requests r set status='used',code_hash=null
   where r.client_id=p_client and r.resource=p_resource and r.redirect_uri=p_redirect and r.challenge=p_challenge
@@ -81,3 +82,25 @@ from base b left join pairs p on b.id=p.a_id or b.id=p.b_id;
 revoke all on public.trainingiq_connector_workouts from public,anon,authenticated,service_role;
 grant select on public.trainingiq_connector_workouts to authenticated,service_role;
 grant select on public.garmin_recovery_overview to service_role;
+
+-- Serialize revocation with grant exchange, including refresh token rotation.
+create function public.tiq_mcp_revoke(p_owner uuid,p_client uuid,p_token_hash text)
+returns boolean language plpgsql security invoker set search_path=pg_catalog as $$
+declare v_owner uuid;
+begin
+ perform pg_advisory_xact_lock(52631244);
+ if p_owner is not null then
+  if not exists(select 1 from public.garmin_personal_owner where owner_id=p_owner) then return false;end if;
+  update public.tiq_mcp_tokens set revoked_at=now() where owner_id=p_owner and revoked_at is null;
+  update public.tiq_mcp_requests set status='denied',code_hash=null where owner_id=p_owner and status='approved';
+ else
+  select owner_id into v_owner from public.tiq_mcp_tokens where client_id=p_client and (access_hash=p_token_hash or refresh_hash=p_token_hash) limit 1;
+  if v_owner is not null then
+   update public.tiq_mcp_tokens set revoked_at=now() where owner_id=v_owner and client_id=p_client and revoked_at is null;
+   update public.tiq_mcp_requests set status='denied',code_hash=null where owner_id=v_owner and client_id=p_client and status='approved';
+  end if;
+ end if;
+ return true;
+end$$;
+revoke all on function public.tiq_mcp_revoke(uuid,uuid,text) from public,anon,authenticated,service_role;
+grant execute on function public.tiq_mcp_revoke(uuid,uuid,text) to service_role;
