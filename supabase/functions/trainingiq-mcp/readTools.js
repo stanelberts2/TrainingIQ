@@ -77,7 +77,11 @@ export async function readTool(c,owner,name,args){
   }else{
    const g=await data(qG().eq("activity_id",value).maybeSingle());if(!g)throw Error("not_found");
    const fit=await data(c.from("garmin_fit_audit").select("status,laps,fetched_at").eq("user_id",owner).eq("activity_id",value).maybeSingle());
-   title=g.start_local.slice(0,10)+" · "+g.activity_name;record={activity:g,fit:fit??{status:"not_imported"},pace_definitions:{timer:"duration_seconds",moving:"moving_seconds",elapsed:"elapsed_seconds"}};
+   const [sourceAudit,lapAudit]=await Promise.all([
+    data(c.from("trainingiq_source_audit").select("workout_id,source,stored_pace,stored_pace_seconds_per_km,timer_pace_seconds_per_km,moving_pace_seconds_per_km,elapsed_pace_seconds_per_km,garmin_reported_pace_seconds_per_km,workout_duration_pace_seconds_per_km,candidate_count,fit_lap_count,stored_lap_count").eq("user_id",owner).eq("activity_id",value).maybeSingle()),
+    data(c.from("trainingiq_fit_lap_audit").select("garmin_lap_index,stored_lap_index,match_status,timer_difference_seconds,elapsed_difference_seconds,distance_difference_m,hr_difference_bpm").eq("user_id",owner).eq("activity_id",value).order("garmin_lap_index").limit(1000))
+   ]);
+   title=g.start_local.slice(0,10)+" · "+g.activity_name;record={activity:g,fit:fit??{status:"not_imported"},source_audit:sourceAudit,lap_audit:lapAudit,pace_definitions:{timer:"duration_seconds",moving:"moving_seconds",elapsed:"elapsed_seconds"}};
   }
   return wrap({...doc(kind,value,title),text:JSON.stringify(record),metadata:{source:kind==="workout"?"TrainingIQ":"Garmin Personal API",read_only:true}});
  }
