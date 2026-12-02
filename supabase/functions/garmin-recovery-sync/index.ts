@@ -45,16 +45,21 @@ Deno.serve(async(req:Request)=>{
    }catch{zone_status="failed";}
    let fit_status="complete",fit_processed=0,stream_processed=0;
    try{
-    const [activities,processed,streams]=await Promise.all([
+    const [activities,processed,streams,priorities]=await Promise.all([
      c.from("garmin_activity_summary").select("activity_id,start_local").eq("user_id",job.user_id).order("start_local",{ascending:false}).limit(1000),
      c.from("garmin_fit_audit").select("activity_id,status,fetched_at").eq("user_id",job.user_id).order("fetched_at",{ascending:false}).limit(1000),
-     c.from("garmin_fit_streams").select("activity_id,status,fetched_at").eq("user_id",job.user_id).order("fetched_at",{ascending:false}).limit(1000)
+     c.from("garmin_fit_streams").select("activity_id,status,fetched_at").eq("user_id",job.user_id).order("fetched_at",{ascending:false}).limit(1000),
+     c.from("garmin_fit_priority").select("activity_id,requested_at").eq("user_id",job.user_id).order("requested_at",{ascending:true}).limit(1000)
     ]);
     if(activities.error||processed.error||streams.error)throw Error("fit_query_failed");
     const seen=new Set((streams.data||[]).filter(r=>["complete","no_records","invalid_fit","too_large"].includes(r.status)||Date.now()-Date.parse(r.fetched_at)<86400000).map(r=>r.activity_id));
     const prior=new Map((processed.data||[]).map(r=>[r.activity_id,r.status]));
-    const pending=(activities.data||[]).filter(r=>!seen.has(r.activity_id)).slice(0,2);
-    for(const a of pending){
+    const priorityIds=new Map((priorities.data||[]).map((r,i)=>[r.activity_id,i]));
+    const pending=(activities.data||[]).filter(r=>!seen.has(r.activity_id));
+    // Reserve at most one slot for explicitly requested historical review. Preserve newest-first imports.
+    const priority=pending.filter(r=>priorityIds.has(r.activity_id)).sort((a,b)=>(priorityIds.get(a.activity_id)??Infinity)-(priorityIds.get(b.activity_id)??Infinity))[0];
+    const selected=[...pending.slice(0,1),...(priority&&priority.activity_id!==pending[0]?.activity_id?[priority]:pending.slice(1,2))];
+    for(const a of selected){
      const result=await fetchFitAudit(token,a.activity_id,decodeFitArchive);
      const fetched_at=new Date().toISOString();
      if(["complete","no_laps"].includes(result.status)||!["complete","no_laps"].includes(prior.get(a.activity_id)||"")){

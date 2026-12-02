@@ -4993,66 +4993,8 @@ function renderWorkoutDetail() {
   }
 }
 
-function renderWorkoutRuntimeDebugProbe(workout, route) {
-  if (route.analysisRoute !== ANALYSIS_ROUTES.THRESHOLD_TIME_REPEATS) return "";
-
-  const blocks = getAnalysisBlocks(workout, route);
-  const effectiveLaps = getEffectiveAnalysisLaps(workout, route);
-  const thresholdMetrics = getThresholdAnalysisMetrics(workout, route);
-  const payload = {
-    workout: {
-      id: workout.id,
-      date: workout.date,
-      title: workout.title,
-    },
-    route: {
-      family: route.family,
-      subtype: route.subtype,
-      structure: route.structure,
-      workDuration: route.workDuration,
-      reps: route.reps,
-      analysisRoute: route.analysisRoute,
-      lapSource: route.lapSource,
-    },
-    routeReasons: route.reasons,
-    reconstructedWorkBlocks: blocks.workBlocks.map((block) => ({
-      blockIndex: block.blockIndex,
-      durationSeconds: Math.round(block.durationSeconds || 0),
-      distanceMeters: Math.round(block.distanceMeters || 0),
-      avgPaceSecPerKm: Math.round(block.avgPaceSecPerKm || 0),
-      sourceLapIndexes: block.sourceLapIndexes,
-    })),
-    reconstructedRecoveryBlocks: blocks.recoveryBlocks.map((block) => ({
-      blockIndex: block.blockIndex,
-      durationSeconds: Math.round(block.durationSeconds || 0),
-      distanceMeters: Math.round(block.distanceMeters || 0),
-      avgPaceSecPerKm: Math.round(block.avgPaceSecPerKm || 0),
-      sourceLapIndexes: block.sourceLapIndexes,
-    })),
-    effectiveLapRoles: effectiveLaps.map((lap) => ({
-      lap: lap.intervalIndex,
-      role: lap.effectiveAnalysisRole || lap.analysisRole || "unknown",
-      durationSeconds: Math.round(lap.durationSeconds || 0),
-      distanceMeters: Math.round(lap.distanceMeters || 0),
-      paceSecPerKm: Math.round(secondsPerKmForInterval(lap) || secondsPerKmFromPaceText(lap.avgPace) || 0),
-    })),
-    thresholdMetrics: {
-      reps: thresholdMetrics.reps,
-      durationSeconds: Math.round(thresholdMetrics.durationSeconds || 0),
-      distanceMeters: Math.round(thresholdMetrics.distanceMeters || 0),
-      avgWorkPace: Math.round(thresholdMetrics.avgWorkPace || 0),
-      fastestPace: Math.round(thresholdMetrics.fastestPace || 0),
-      slowestPace: Math.round(thresholdMetrics.slowestPace || 0),
-      avgWorkHr: thresholdMetrics.avgWorkHr ? Math.round(thresholdMetrics.avgWorkHr) : null,
-      recoveryCount: thresholdMetrics.recoveryCount,
-      avgRecoveryDuration: thresholdMetrics.avgRecoveryDuration ? Math.round(thresholdMetrics.avgRecoveryDuration) : null,
-      reconstructedWorkBlocks: thresholdMetrics.reconstructedWorkBlocks.length,
-    },
-  };
-
-  setTimeout(() => console.info("[TrainingIQ threshold_time_repeats runtime debug]", payload), 0);
-  return "";
-}
+// Keep raw personal training details out of persistent browser console logs.
+function renderWorkoutRuntimeDebugProbe(){return "";}
 
 function renderRouteSpecificAnalysis(workout, route) {
   if (route.analysisRoute === ANALYSIS_ROUTES.VO2_DISTANCE_REPEATS) {
@@ -5133,6 +5075,12 @@ function renderVo2RouteAnalysis(workout, route) {
 
 function renderThresholdRoutePreparation(workout, route) {
   const metrics = getThresholdAnalysisMetrics(workout, route);
+  const selection=getAnalysisBlocks(workout,route);
+  const work=selection.workBlocks||[], recovery=selection.recoveryBlocks||[];
+  const planned=String(workout.title||"").match(/\b(\d+)\s*[x×]\s*(\d+)\s*(?:min\b|['’′])/i);
+  const ordered=[...work.map((b,i)=>({...b,label:"Werk "+(i+1)})),...recovery.map((b,i)=>({...b,label:"Herstel "+(i+1)}))].sort((a,b)=>(a.sourceLapIndexes?.[0]??Infinity)-(b.sourceLapIndexes?.[0]??Infinity));
+  const mismatch=planned&&(Number(planned[1])!==work.length||work.some(b=>Math.abs(b.durationSeconds-Number(planned[2])*60)>Math.max(20,Number(planned[2])*60*.08)));
+
   const intervalType = route.structure === "time_repeats"
     ? `${metrics.reps || route.reps || 0} × ${formatSeconds(route.workDuration)}`
     : `${metrics.reps || route.reps || 0} × ${Math.round(route.workDistance || 0)}m`;
@@ -5156,7 +5104,7 @@ function renderThresholdRoutePreparation(workout, route) {
         <div class="z2-progress-card">
           <span>Threshold werktijd</span>
           <strong>${formatSeconds(Math.round(metrics.durationSeconds || 0))}</strong>
-          <small>Som van alle work-laps.</small>
+          <small>Som van herkende werkblokken.</small>
         </div>
         <div class="z2-progress-card">
           <span>Gem. threshold pace</span>
@@ -5166,12 +5114,12 @@ function renderThresholdRoutePreparation(workout, route) {
         <div class="z2-progress-card">
           <span>Snelste blok</span>
           <strong>${formatPacePerKm(metrics.fastestPace)}</strong>
-          <small>Alleen gelabelde work-laps.</small>
+          <small>Alleen herkende werkblokken.</small>
         </div>
         <div class="z2-progress-card">
           <span>Langzaamste blok</span>
           <strong>${formatPacePerKm(metrics.slowestPace)}</strong>
-          <small>Alleen gelabelde work-laps.</small>
+          <small>Alleen herkende werkblokken.</small>
         </div>
         <div class="z2-progress-card">
           <span>Gem. HR work</span>
@@ -5184,6 +5132,12 @@ function renderThresholdRoutePreparation(workout, route) {
           <small>Eerste derde versus laatste derde van work-laps.</small>
         </div>
       </div>
+      ${planned?`<p class="z2-detail-note">Titel: ${Number(planned[1])} × ${Number(planned[2])} min · Herkend: ${work.length} werkblokken.</p>`:""}
+      ${mismatch?'<p class="z2-detail-note">De beschikbare splits onderbouwen de volledige geplande structuur nog niet. Controleer de originele laps; deze waarden zijn voorlopig.</p>':""}
+      ${ordered.length?`<div class="workout-detail-table">
+       <div class="workout-detail-row workout-detail-head"><span>Blok</span><span>Tijd</span><span>Afstand</span><span>Pace</span><span>Gem. HF</span></div>
+       ${ordered.map(b=>`<div class="workout-detail-row"><span>${escapeHtml(b.label)}</span><span>${formatSeconds(Math.round(b.durationSeconds||0))}</span><span>${Math.round(b.distanceMeters||0)} m</span><span>${formatPacePerKm(b.avgPaceSecPerKm)}</span><span>${b.avgHr?Math.round(b.avgHr)+" bpm":"—"}</span></div>`).join("")}
+      </div>`:'<p class="empty-state">Nog geen betrouwbare werkblokken herkend.</p>'}
     </section>
   `;
 }
@@ -5841,11 +5795,12 @@ function renderWorkoutLapSourceDebug(workout) {
     || selection.laps.length;
   if (!hasAnyLapSignal) return "";
 
+  const threshold=route.family==="threshold" && route.subtype==="run" && ["time_repeats","distance_repeats"].includes(route.structure);
   const shownLaps = effectiveLaps.slice(0, 24);
   const hiddenCount = Math.max(0, effectiveLaps.length - shownLaps.length);
 
   return `
-    <section class="workout-detail-section">
+    ${threshold?'<details class="workout-detail-section"><summary>Bronlaps en technische details</summary>':'<section class="workout-detail-section">'}
       <div class="workout-detail-section-header">
         <div>
           <strong>Lap-bron voor analyse</strong>
@@ -5896,7 +5851,7 @@ function renderWorkoutLapSourceDebug(workout) {
         </div>
         ${hiddenCount ? `<p class="z2-detail-note">+${hiddenCount} extra lap(s) niet getoond.</p>` : ""}
       ` : ""}
-    </section>
+    ${threshold?"</details>":"</section>"}
   `;
 }
 
