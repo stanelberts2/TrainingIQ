@@ -9,6 +9,9 @@ Deno.serve(async (req) => {
 
   try {
     const user = await requireUser(req);
+    // The configured Intervals.icu key belongs to the single personal owner.
+    const ownerCheck=await createServiceClient().from("garmin_personal_owner").select("owner_id").eq("owner_id",user.id).maybeSingle();
+    if(ownerCheck.error||ownerCheck.data?.owner_id!==user.id||user.is_anonymous)return errorResponse("Niet bevoegd voor persoonlijke Intervals.icu-gegevens.",403,req);
     const body = await req.json().catch(() => ({}));
     const days = Math.min(Math.max(Number(body.days) || 30, 7), 730);
     const maxActivities = Math.min(Math.max(Number(body.limit) || 80, 1), 500);

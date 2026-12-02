@@ -1,3 +1,4 @@
+import {localSyncDay,dailySyncKey,dailySyncDue} from "./data/dailySyncPolicy.js";
 import { filterLogbook, localDateKey } from "./data/v1Helpers.js";
 import { createV1Workspace } from "./data/v1Workspace.js";
 import { createV2 } from "./data/v2Dashboard.js";
@@ -8719,15 +8720,24 @@ async function refreshSupabaseUser() {
   }
 }
 
+const autoSyncAttempts = new Map();
 function scheduleAutoDailySync() {
-  if (state.autoDailySyncStarted || !state.supabaseUser || !hasSupabaseConfig()) return;
-  const today = new Date().toISOString().slice(0, 10);
-  if (localStorage.getItem("trainiq-last-auto-sync-at") === today) return;
-  state.autoDailySyncStarted = true;
-  window.setTimeout(async () => {
-    await handleDailySync({ automatic: true });
-  }, 1200);
+  const owner=state.supabaseUser?.id;
+  if (!owner || !hasSupabaseConfig()) return;
+  let lastSuccessfulDay=null;
+  try { lastSuccessfulDay=localStorage.getItem(dailySyncKey(owner)); } catch {}
+  if(!dailySyncDue({owner,lastSuccessfulDay,lastAttemptAt:autoSyncAttempts.get(owner)||0,busy:state.autoDailySyncStarted||state.stravaSyncInProgress,visible:document.visibilityState!=="hidden"}))return;
+  state.autoDailySyncStarted=true;
+  autoSyncAttempts.set(owner,Date.now());
+  window.setTimeout(async()=>{
+    try {
+      if(state.supabaseUser?.id!==owner||document.visibilityState==="hidden")return;
+      await handleDailySync({automatic:true,expectedOwner:owner});
+    }finally{state.autoDailySyncStarted=false;}
+  },1200);
 }
+document.addEventListener?.("visibilitychange",()=>{if(document.visibilityState==="visible")scheduleAutoDailySync();});
+if(typeof window!=="undefined")window.addEventListener?.("pageshow",()=>scheduleAutoDailySync());
 
 async function loadCloudWorkoutsIfUseful() {
   if (state.cloudLoaded || !hasSupabaseConfig() || !state.supabaseUser) return;
@@ -8851,27 +8861,33 @@ async function handleDailySync(options = {}) {
   setStravaSyncBusy(true);
   try {
     const user = await requireSupabaseUserForSync("both");
-    if (!user) return;
+    if (!user || (options.expectedOwner && user.id!==options.expectedOwner)) return;
+    const owner=user.id;
+    const stillOwner=()=>state.supabaseUser?.id===owner;
 
     const prefix = options.automatic ? "Automatische sync" : "Dagelijkse sync";
     updateStravaStatus(`${prefix} gestart...`, "Stap 1/3: Strava workouts en laps ophalen.", "idle");
     const { syncStravaNow, syncIntervalsIcuSummary, loadSupabaseWorkouts } = await loadSupabaseModule();
     const strava = await syncStravaRecent(syncStravaNow);
+    if(!stillOwner())return;
     if (strava.error) throw strava.error;
 
     updateStravaStatus(`${prefix} loopt...`, "Stap 2/3: Intervals.icu load en summary koppelen.", "idle");
     const intervals = await syncIntervalsIcuSummary({ days: 30, limit: 80 });
+    if(!stillOwner())return;
     if (intervals.error) throw intervals.error;
 
     updateStravaStatus(`${prefix} loopt...`, "Stap 3/3: bijgewerkte cloud-data laden.", "idle");
     const { workouts, error: loadError } = await loadSupabaseWorkouts();
+    if(!stillOwner())return;
     if (loadError) throw loadError;
 
     applyCloudWorkouts(workouts, { allowEmptyReplace: false });
     persistAutoFilledBikeHr();
     localStorage.setItem("trainiq-last-daily-sync", new Date().toISOString().slice(0, 10));
-    if (options.automatic) localStorage.setItem("trainiq-last-auto-sync-at", new Date().toISOString().slice(0, 10));
+    localStorage.setItem(dailySyncKey(owner),localSyncDay());
     render();
+    v2.refresh();
 
     updateStravaStatus(
       `${prefix} klaar.`,
