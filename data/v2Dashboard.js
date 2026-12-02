@@ -133,7 +133,8 @@ export function createV2({getUser,go,analysis,openWorkout}){
   if(!owner||qualityState!=="ready"||combinedState!=="ready"){target.innerHTML='<p class="v2-subtle" role="status">'+esc(msg(qualityState==="error"||combinedState==="error"?"error":owner?"loading":"idle"))+'</p>';return;}
   const complete=fitCoverage.filter(r=>r.stream_status==="complete"),laps=fitCoverage.filter(r=>["complete","no_laps"].includes(r.fit_status));
   const links=fitCoverage.filter(r=>r.match_status==="matched"),unresolved=fitCoverage.filter(r=>["ambiguous","distance_conflict"].includes(r.match_status));
-  const recognized=combined.map(w=>({...w,classification:recognizeSourceWorkout(w)}));
+  const runningZone2=zoneSnapshot?.status==="complete"?zoneRows(zoneForSport(zoneSnapshot.zones,"running")).find(z=>z.zone===2):null;
+  const recognized=combined.map(w=>({...w,classification:recognizeSourceWorkout(w,{runningZone2})}));
   const checks=recognized.filter(w=>w.classification.confidence==="review");
   const latest=s=>s?new Date(s).toLocaleString("nl-NL",{timeZone:"Europe/Amsterdam"}):"—";
   const pace=v=>num(v)>0?Math.floor(Math.round(v)/60)+":"+String(Math.round(v)%60).padStart(2,"0")+"/km":"—";
