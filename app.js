@@ -36,7 +36,6 @@ import {
   cleanWorkouts,
   importCsvWorkouts,
   importWorkouts,
-  loadWorkouts as loadStoredWorkouts,
   clearWorkoutSession,
   clearLegacyWorkoutCache,
   resetWorkouts,
@@ -8759,7 +8758,7 @@ async function loadCloudWorkoutsIfUseful() {
     await loadPrivateRunReference(owner).catch(()=>{});
     if(state.supabaseUser?.id!==owner||activeDataOwner!==owner)return;
     applyCloudWorkouts(workouts, { allowEmptyReplace: true });
-    if(workouts.length)clearLegacyWorkoutCache();
+    if(workouts.length)clearLegacyWorkoutCache(workouts);
     state.cloudLoaded = true;
     render();
     updateSupabaseStatus(`${state.workouts.length} workout(s) actief uit ${workouts.length ? "Supabase" : "lokale cache"}.`, "ready");
@@ -10051,7 +10050,7 @@ async function handleSupabaseSignOut() {
     const { signOut } = await loadSupabaseModule();
     const { error } = await signOut();
     if (error) throw error;
-    clearWorkoutSession();clearLegacyWorkoutCache();
+    clearWorkoutSession();
     state.supabaseUser = null;
     state.cloudLoaded = false;
     setAuthGate(null);
@@ -10086,7 +10085,11 @@ async function handleSupabaseDownload() {
     const { loadSupabaseWorkouts } = await loadSupabaseModule();
     const { workouts, error } = await loadSupabaseWorkouts();
     if (error) throw error;
-    applyCloudWorkouts(workouts, { allowEmptyReplace: false });
+    if(state.supabaseUser?.id!==expectedOwner||activeDataOwner!==expectedOwner)return;
+    await loadPrivateRunReference(expectedOwner).catch(()=>{});
+    if(state.supabaseUser?.id!==expectedOwner||activeDataOwner!==expectedOwner)return;
+    applyCloudWorkouts(workouts, { allowEmptyReplace: true });
+    if(workouts.length)clearLegacyWorkoutCache(workouts);
     state.cloudLoaded = true;
     render();
     updateSupabaseStatus(
