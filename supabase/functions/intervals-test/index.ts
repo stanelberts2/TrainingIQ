@@ -1,5 +1,5 @@
 import { errorResponse, getCorsHeaders, jsonResponse } from "../_shared/cors.js";
-import { requireUser } from "../_shared/supabase_clients.js";
+import { createServiceClient, requireUser } from "../_shared/supabase_clients.js";
 
 const INTERVALS_BASE_URL = "https://intervals.icu/api/v1";
 
@@ -8,7 +8,10 @@ Deno.serve(async (req) => {
   if (req.method !== "POST") return errorResponse("Method not allowed.", 405, req);
 
   try {
-    await requireUser(req);
+    const user = await requireUser(req);
+    // The configured Intervals.icu key belongs to the single personal owner.
+    const ownerCheck=await createServiceClient().from("garmin_personal_owner").select("owner_id").eq("owner_id",user.id).maybeSingle();
+    if(ownerCheck.error||ownerCheck.data?.owner_id!==user.id||user.is_anonymous)return errorResponse("Niet bevoegd voor persoonlijke Intervals.icu-gegevens.",403,req);
     const body = await req.json().catch(() => ({}));
     const previewLimit = Math.min(Math.max(Number(body.previewLimit) || 8, 1), 20);
     const days = Math.min(Math.max(Number(body.days) || 30, 7), 730);
