@@ -27,6 +27,18 @@ export async function readTool(c,owner,name,args){
   }else rows=await data(qG().gte("start_local",from+"T00:00:00").lte("start_local",to+"T23:59:59.999999").order("start_local",{ascending:false}).order("activity_id").range(offset,offset+limit));
   return wrap({from,to,rows:rows.slice(0,limit),next_offset:rows.length>limit?offset+limit:null,source:name==="list_workouts"?"TrainingIQ; canonical candidates only unless requested":"Garmin Personal API; no deduplication against TrainingIQ",units:{duration_min:"minutes",distance_km:"km",duration_seconds:"seconds",moving_seconds:"seconds",elapsed_seconds:"seconds",distance_meters:"metres",avg_hr:"bpm",avg_speed_mps:"m/s"}});
  }
+ if(name==="get_training_plan"){
+  argsOk(args,["from","to"]);
+  const now=today(),end=args.to??new Date(Date.parse(now+"T00:00:00Z")+89*86400000).toISOString().slice(0,10);
+  const maxEnd=new Date(Date.parse(now+"T00:00:00Z")+365*86400000).toISOString().slice(0,10);
+  const {from,to}=dateWindow(args.from??now,end,maxEnd,366);
+  const [planned,goals,records]=await Promise.all([
+   data(c.from("planned_sessions").select("id,title,session_date,sport,phase,duration_min,distance_km,completed_workout_id").eq("user_id",owner).gte("session_date",from).lte("session_date",to).order("session_date").limit(366)),
+   data(c.from("training_goals").select("id,title,sport,segment_type,metric_name,target_value,target_unit,baseline_value,current_value,due_date,status").eq("user_id",owner).order("due_date",{ascending:true}).limit(100)),
+   data(c.from("personal_records").select("id,workout_id,segment_type,metric_name,metric_value,metric_unit,achieved_at,source").eq("user_id",owner).order("achieved_at",{ascending:false}).limit(100))
+  ]);
+  return wrap({from,to,planned_sessions:planned,goals,recorded_personal_records:records,notes:"Existing recorded data only; planned sessions are not completed workouts and goals/records are not recalculated."});
+ }
  if(name==="list_recovery"){
   argsOk(args,["from","to"]);const {from,to}=dateWindow(args.from,args.to,today());
   return wrap({from,to,source:"Garmin Personal API",rows:await data(qR().gte("calendar_date",from).lte("calendar_date",to).order("calendar_date",{ascending:false}).limit(366)),null_means:"missing"});
