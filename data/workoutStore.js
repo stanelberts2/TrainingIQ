@@ -3,59 +3,28 @@ import {
   normalizeManualWorkout,
   normalizeWorkout,
   normalizeWorkouts,
-  seedWorkouts,
 } from "./workoutModel.js";
 
 const STORAGE_KEY = "trainiq-clean-workouts";
 
-export function loadWorkouts() {
-  const stored = localStorage.getItem(STORAGE_KEY);
-  if (!stored) return normalizeWorkouts(seedWorkouts);
-
-  try {
-    const parsed = JSON.parse(stored);
-    if (!Array.isArray(parsed)) return normalizeWorkouts(seedWorkouts);
-    const cleaned = cleanWorkouts(normalizeWorkouts(parsed));
-    if (cleaned.length !== parsed.length) saveWorkouts(cleaned);
-    return cleaned;
-  } catch {
-    return normalizeWorkouts(seedWorkouts);
-  }
+// Workouts are session-memory only. Legacy disk cache is removed only after cloud load
+// has confirmed that every cached record matches the server copy.
+let sessionWorkouts=[];
+export function loadWorkouts(){return sessionWorkouts;}
+export function saveWorkouts(workouts){sessionWorkouts=cleanWorkouts(normalizeWorkouts(workouts));}
+export function clearWorkoutSession(){sessionWorkouts=[];}
+export function clearLegacyWorkoutCache(cloudWorkouts){
+ // Do not discard any old offline-only data or manual changes that are not confirmed in Supabase.
+ try{
+  const raw=localStorage.getItem(STORAGE_KEY);if(!raw)return true;
+  const old=JSON.parse(raw);if(!Array.isArray(old))return false;
+  const cloud=new Map(normalizeWorkouts(cloudWorkouts||[]).map(w=>[w.id,w]));
+  const stable=w=>JSON.stringify([w.id,w.date,w.startTime,w.title,w.durationMin,w.distanceKm,w.avgHr,w.maxHr,w.notes,w.intervals,w.segments,w.rawPayload]);
+  if(!normalizeWorkouts(old).every(w=>cloud.has(w.id)&&stable(w)===stable(cloud.get(w.id))))return false;
+  localStorage.removeItem(STORAGE_KEY);localStorage.removeItem(STORAGE_KEY+"-truncated");return true;
+ }catch{return false;}
 }
-
-export function saveWorkouts(workouts) {
-  const cleaned = cleanWorkouts(normalizeWorkouts(workouts));
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(cleaned));
-    return;
-  } catch (error) {
-    if (!isStorageQuotaError(error)) throw error;
-  }
-
-  const compact = compactWorkoutsForStorage(cleaned);
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(compact));
-    return;
-  } catch (error) {
-    if (!isStorageQuotaError(error)) throw error;
-  }
-
-  const recentCompact = compact.slice(0, 250);
-  try {
-    localStorage.removeItem(STORAGE_KEY);
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(recentCompact));
-    localStorage.setItem(`${STORAGE_KEY}-truncated`, new Date().toISOString());
-  } catch (error) {
-    if (!isStorageQuotaError(error)) throw error;
-    console.warn("TrainIQ lokale cache is te groot; Supabase blijft de bron van waarheid.", error);
-  }
-}
-
-export function resetWorkouts() {
-  const workouts = normalizeWorkouts(seedWorkouts);
-  saveWorkouts(workouts);
-  return workouts;
-}
+export function resetWorkouts(){sessionWorkouts=[];return [];}
 
 export function createManualWorkout(formData, currentWorkouts = loadWorkouts()) {
   const workout = normalizeManualWorkout(formData);

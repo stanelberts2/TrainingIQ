@@ -401,3 +401,14 @@ async function replaceWorkoutSegments(supabase, workouts) {
 
   return insertError || null;
 }
+
+export async function getPrivateRunReference(owner){
+ const supabase=getSupabaseClient();if(!supabase||!owner)return {reference:null,error:new Error("No session")};
+ const {data,error}=await supabase.from("trainingiq_private_run_profile").select("test_profile,baseline").eq("user_id",owner).maybeSingle();
+ return {reference:data||null,error};
+}
+
+export function watchAuthChanges(callback){
+ const client=getSupabaseClient();
+ return client?.auth.onAuthStateChange?.((event,session)=>{setTimeout(()=>callback(event,session?.user||null),0);});
+}
