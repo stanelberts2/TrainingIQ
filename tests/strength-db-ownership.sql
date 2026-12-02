@@ -22,3 +22,21 @@ do $$begin
  begin insert into public.strength_log_preferences(user_id) values ('11111111-1111-1111-1111-111111111111');raise exception 'Cross-owner preference write';exception when insufficient_privilege then null;end;
 end$$;
 reset role;
+
+-- Active draft atomic finish and stale revisions (isolated CI only).
+\ir ../supabase/strength_active_drafts.sql
+set role authenticated;
+select set_config('request.jwt.claim.sub','11111111-1111-1111-1111-111111111111',false);
+insert into public.strength_active_drafts(user_id,revision,draft) values(auth.uid(),'55555555-5555-5555-5555-555555555555','{"id":"66666666-6666-6666-6666-666666666666","title":"Draft fixture","started_at":"2026-01-01T10:00:00Z","exercises":[{"name":"Squat","sets":[{"kg":100,"reps":5,"done":true}]}]}');
+do $$begin
+ begin perform public.strength_finish_active_draft('77777777-7777-7777-7777-777777777777','66666666-6666-6666-6666-666666666666');raise exception 'stale revision accepted';exception when raise_exception then if sqlerrm='stale revision accepted' then raise;end if;end;
+ if exists(select from public.strength_live_sessions where id='66666666-6666-6666-6666-666666666666') then raise exception 'stale finish persisted';end if;
+end$$;
+select public.strength_finish_active_draft('55555555-5555-5555-5555-555555555555','66666666-6666-6666-6666-666666666666');
+do $$begin
+ if not exists(select from public.strength_live_sessions where id='66666666-6666-6666-6666-666666666666') then raise exception 'finish not persisted';end if;
+ if exists(select from public.strength_active_drafts where draft is not null) then raise exception 'finished draft not cleared';end if;
+end$$;
+select set_config('request.jwt.claim.sub','22222222-2222-2222-2222-222222222222',false);
+do $$begin if exists(select from public.strength_active_drafts) then raise exception 'other owner can read draft';end if;end$$;
+reset role;
