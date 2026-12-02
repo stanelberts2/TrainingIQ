@@ -1,3 +1,4 @@
+import { attachThresholdFitEvidence } from "./thresholdFitEvidence.js";
 import { getSupabaseClient } from "../lib/supabase.js";
 import { normalizeWorkouts } from "./workoutModel.js";
 import {
@@ -258,7 +259,7 @@ export async function loadSupabaseWorkouts() {
     rows.push(...(data || []));
     if ((data || []).length < 100) break;
   }
-  return { workouts: workoutsFromSupabaseRows(rows), error: null };
+  return { workouts: await attachThresholdFitEvidence(supabase, workoutsFromSupabaseRows(rows)), error: null };
 }
 
 export async function saveSupabaseWorkout(workout) {
@@ -350,7 +351,7 @@ async function loadSupabaseWorkoutsByIds(ids) {
 
   if (error) return { workouts: [], error };
 
-  return { workouts: workoutsFromSupabaseRows(data), error: null };
+  return { workouts: await attachThresholdFitEvidence(supabase, workoutsFromSupabaseRows(data)), error: null };
 }
 
 async function replaceWorkoutLaps(supabase, workouts) {
