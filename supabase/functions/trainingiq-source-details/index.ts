@@ -22,7 +22,7 @@ Deno.serve(async(req:Request)=>{
  for(const provider of ["strava","intervals_icu"]){
   const fetched_at=new Date().toISOString();let activity_id="",status="failed",intervals:any[]=[],points:any[]=[],coverage={},stream_status="not_fetched";
   try{
-   const pending=await c.from("trainingiq_source_detail_candidates").select("activity_id").eq("user_id",owner).eq("provider",provider).or("detail_status.is.null,and(detail_status.in.(failed,partial,unavailable),fetched_at.lt."+new Date(Date.now()-86400000).toISOString()+")").order("has_garmin_fit",{ascending:false}).order("activity_date",{ascending:false}).order("activity_id").limit(1).maybeSingle();
+   const pending=await c.from("trainingiq_source_detail_candidates").select("activity_id").eq("user_id",owner).eq("provider",provider).or("detail_status.is.null,and(detail_status.in.(failed,partial,unavailable),fetched_at.lt."+new Date(Date.now()-86400000).toISOString()+")").order("activity_date",{ascending:false}).order("has_garmin_fit",{ascending:false}).order("activity_id").limit(1).maybeSingle();
    if(pending.error)throw Error("queue_query_failed");
    if(!pending.data){result[provider]={status:"not_due"};continue;}
    activity_id=pending.data.activity_id;attempted++;
