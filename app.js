@@ -46,7 +46,7 @@ import {
   sortWorkoutsByDate,
 } from "./data/workoutStore.js";
 
-const strengthLog = createStrengthLog(document.getElementById("strengthLiveLog"));
+let strengthLog;
 const TEMP_DISABLE_AUTH_GATE = false;
 
 const state = {
@@ -8604,7 +8604,8 @@ function setAuthGate(user = state.supabaseUser) {
     if(els.workoutForm?.reset)els.workoutForm.reset();
     if(els.appShell)els.appShell.hidden=true;
   }
-  strengthLog.resetForUser(user?.id || null);
+  if (!strengthLog && document.getElementById("strengthLiveLog")) strengthLog = createStrengthLog(document.getElementById("strengthLiveLog"));
+  strengthLog?.resetForUser(user?.id || null);
   v1Workspace.resetForUser(user?.id || null);
   v2.resetForUser(user?.id || null);
   if ((user?.id || null) !== state.logbookEntriesOwner) {
