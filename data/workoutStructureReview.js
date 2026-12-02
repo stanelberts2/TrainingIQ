@@ -52,8 +52,8 @@ export async function mountWorkoutStructureReview({target,workout,owner,load,sav
   const d=distance?bounded(distance.value,100000):null,t=bounded(duration.value,86400);
   return {...base,label:label.value.slice(0,120),actualDistanceMeters:d,actualDurationSeconds:t,
    actualReps:reps?bounded(reps.value,100000):null,
-   distanceSource:d===base.actualDistanceMeters?base.distanceSource:d!==null?"user_entered":null,
-   durationSource:t===base.actualDurationSeconds?base.durationSource:t!==null?"user_entered":null};
+   distanceSource:d===null?null:d===base.actualDistanceMeters?(base.distanceSource||"user_entered"):"user_entered",
+   durationSource:t===null?null:t===base.actualDurationSeconds?(base.durationSource||"user_entered"):"user_entered"};
  });}
  function render(blocks){
   box.replaceChildren();rows=[];
