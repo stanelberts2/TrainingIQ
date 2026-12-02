@@ -2201,10 +2201,10 @@ function isExcludedFromZ2Analysis(workout) {
   return Boolean(
     context.excludeFromAnalysis
     || (
-      workout.date === "2025-05-17"
-      && title === "zone 2 erg"
+      RUN_TEST_PROFILE.corrections?.ergExclusion?.date && workout.date === RUN_TEST_PROFILE.corrections.ergExclusion.date
+      && title === RUN_TEST_PROFILE.corrections.ergExclusion.title
       && (type === "erg_z2" || type === "z2" || String(context.bulkCategory || "").toLowerCase() === "erg_z2")
-      && (!startTime || startTime.startsWith("11:50"))
+      && (!startTime || startTime.startsWith(RUN_TEST_PROFILE.corrections.ergExclusion.startPrefix))
     )
   );
 }
@@ -2442,7 +2442,7 @@ function secondsPerKmForInterval(interval) {
 
 function isRotterdamHyroxDuoCorrection(workout) {
   const title = String(workout.title || "").toLowerCase();
-  return workout.date === "2026-04-16"
+  return Boolean(RUN_TEST_PROFILE.corrections?.raceReclassification?.date) && workout.date === RUN_TEST_PROFILE.corrections.raceReclassification.date
     && (
       workout.sport === "cycling"
       || title.includes("bike")
@@ -2455,13 +2455,13 @@ function isRotterdamHyroxDuoCorrection(workout) {
 
 function markRotterdamHyroxDuo(workout) {
   const previousContext = (workout.rawPayload || {}).reviewContext || {};
-  const now = previousContext.correctedByRule === "2026-04-16-rotterdam-hyrox-duo"
+  const now = previousContext.correctedByRule === RUN_TEST_PROFILE.corrections?.raceReclassification?.rule
     ? previousContext.updatedAt || workout.updatedAt || new Date().toISOString()
     : new Date().toISOString();
   return {
     ...workout,
     sport: "hyrox",
-    title: "HYROX Duo Open Rotterdam",
+    title: RUN_TEST_PROFILE.corrections?.raceReclassification?.title || workout.title,
     workoutType: "hyrox_race",
     avgPace: "",
     intervals: [],
@@ -2473,8 +2473,8 @@ function markRotterdamHyroxDuo(workout) {
         trainingGoal: "hyrox",
         reviewStatus: "confirmed",
         dataCheckStatus: "complete",
-        structureText: "HYROX Duo Open Rotterdam. Race/simulatie bewaren als HYROX, niet als BikeErg/Z2.",
-        correctedByRule: "2026-04-16-rotterdam-hyrox-duo",
+        structureText: RUN_TEST_PROFILE.corrections?.raceReclassification?.structureText || "",
+        correctedByRule: RUN_TEST_PROFILE.corrections?.raceReclassification?.rule,
         updatedAt: now,
       },
     },
@@ -2485,7 +2485,7 @@ function markRotterdamHyroxDuo(workout) {
 function isMarchBikeWithoutWattsCorrection(workout) {
   const title = String(workout.title || "").toLowerCase();
   const category = String(workout.rawPayload?.reviewContext?.bulkCategory || "").toLowerCase();
-  return workout.date === "2026-03-13"
+  return Boolean(RUN_TEST_PROFILE.corrections?.bikeWithoutWatts?.date) && workout.date === RUN_TEST_PROFILE.corrections.bikeWithoutWatts.date
     && (
       workout.sport === "cycling"
       || category === "bike_z2"
@@ -2498,7 +2498,7 @@ function isMarchBikeWithoutWattsCorrection(workout) {
 
 function markBikeWorkoutWithoutWatts(workout) {
   const previousContext = (workout.rawPayload || {}).reviewContext || {};
-  const now = previousContext.correctedByRule === "2026-03-13-bike-no-watts"
+  const now = previousContext.correctedByRule === RUN_TEST_PROFILE.corrections?.bikeWithoutWatts?.rule
     ? previousContext.updatedAt || workout.updatedAt || new Date().toISOString()
     : new Date().toISOString();
   const intervals = (workout.intervals || []).map((interval) => {
@@ -2533,7 +2533,7 @@ function markBikeWorkoutWithoutWatts(workout) {
         reviewStatus: "confirmed",
         dataCheckStatus: "complete",
         structureText: "BikeErg/Z2 rit zonder beschikbare wattagedata. Bewust verwerkt; niet meer tonen als datagat.",
-        correctedByRule: "2026-03-13-bike-no-watts",
+        correctedByRule: RUN_TEST_PROFILE.corrections?.bikeWithoutWatts?.rule,
         updatedAt: now,
       },
     },
