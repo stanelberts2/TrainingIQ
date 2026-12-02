@@ -18,6 +18,7 @@ export function dateWindow(from,to,today=new Date().toISOString().slice(0,10),ma
 }
 export function parseDocumentId(id){
  if(typeof id!=="string"||id.length>180)throw Error("invalid_id");
+ if(id.startsWith("combined:")&&/^[A-Za-z0-9_.:-]{1,160}$/.test(id.slice(9)))return {kind:"combined",value:id.slice(9)};
  if(id.startsWith("workout:")&&/^[A-Za-z0-9_.:-]{1,160}$/.test(id.slice(8)))return {kind:"workout",value:id.slice(8)};
  if(id.startsWith("recovery:")&&validDate(id.slice(9)))return {kind:"recovery",value:id.slice(9)};
  if(id.startsWith("garmin:")&&/^\d{1,24}$/.test(id.slice(7)))return {kind:"garmin",value:id.slice(7)};
@@ -32,6 +33,7 @@ export function validateRegistration(body){
 export const TOOL_DEFS=[
  {name:"search",description:"Search your own TrainingIQ workout titles, Garmin activities and dated recovery records. Results include source-specific document IDs. Use list_workouts and list_recovery for complete date ranges.",inputSchema:{type:"object",properties:{query:{type:"string",maxLength:200}},required:["query"],additionalProperties:false}},
  {name:"fetch",description:"Fetch a TrainingIQ document by ID from search, including individual stored workout laps or Garmin FIT lap measurements where available. Do not equate timer, moving and elapsed pace.",inputSchema:{type:"object",properties:{id:{type:"string",maxLength:180}},required:["id"],additionalProperties:false}},
+ {name:"list_combined_workouts",description:"Preferred training history: combined Garmin, Strava, manual and Intervals.icu sources with field provenance, unique session IDs, separate pace definitions and FIT status. Use pagination; ambiguous Garmin matches remain separate in the source audit.",inputSchema:{type:"object",properties:{from:{type:"string",format:"date"},to:{type:"string",format:"date"},limit:{type:"integer",minimum:1,maximum:100},offset:{type:"integer",minimum:0,maximum:10000}},additionalProperties:false}},
  {name:"list_workouts",description:"Read workout summaries for an inclusive date range, including source, duplicate flag and source-record ID. Default returns canonical records only. Use pagination for complete results. Never infer missing measurements.",inputSchema:{type:"object",properties:{from:{type:"string",format:"date"},to:{type:"string",format:"date"},limit:{type:"integer",minimum:1,maximum:100},offset:{type:"integer",minimum:0,maximum:10000},include_duplicates:{type:"boolean"}},additionalProperties:false}},
  {name:"list_recovery",description:"Read daily Garmin recovery observations: sleep, HRV, resting HR, Body Battery, stress and measured VO2max. Null means missing.",inputSchema:{type:"object",properties:{from:{type:"string",format:"date"},to:{type:"string",format:"date"}},additionalProperties:false}},
  {name:"get_training_plan",description:"Read planned sessions, personal goals and recorded personal records. This tool only reads existing records; future sessions are plans, not completed training.",inputSchema:{type:"object",properties:{from:{type:"string",format:"date"},to:{type:"string",format:"date"}},additionalProperties:false}},
