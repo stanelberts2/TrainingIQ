@@ -1,3 +1,5 @@
+import { isRacePaceWorkout, isCompromisedWorkout } from "./data/workoutIntent.js";
+import { mountWorkoutStructureReview } from "./data/workoutStructureReview.js";
 import {localSyncDay,dailySyncKey,dailySyncDue} from "./data/dailySyncPolicy.js";
 import { filterLogbook, localDateKey } from "./data/v1Helpers.js";
 import { createV1Workspace } from "./data/v1Workspace.js";
@@ -1866,6 +1868,7 @@ function workoutAnalysisFamily(workout) {
   if (route.analysisRoute === ANALYSIS_ROUTES.Z2_RUN) return "z2";
   if (route.family === "vo2") return "vo2max";
   if (route.family === "threshold") return "threshold";
+  if (route.family === "race_pace") return "race_pace";
   if (route.family === "race") return "race";
   if (override) return override;
 
@@ -4954,7 +4957,7 @@ function renderWorkoutDetail() {
     ${renderWorkoutDetailMetrics(selected)}
     ${renderWorkoutDetailStreamRefreshPanel(selected)}
     ${isZ2Route ? renderRunPaceHrStreamAnalysis(selected) : ""}
-    ${renderWorkoutLapSourceDebug(selected)}
+    ${isRacePaceWorkout(selected)||isCompromisedWorkout(selected)?'<section class="workout-detail-section" id="workoutStructureReview"></section>':renderWorkoutLapSourceDebug(selected)}
     ${renderWorkoutAnalysisRouteDebug(route)}
     ${renderWorkoutComparabilityDebug(selected)}
     ${renderRunningProgressSummaryDebug(selected)}
@@ -4980,6 +4983,14 @@ function renderWorkoutDetail() {
       <p role="status" id="v1NoteStatus">${escapeHtml(state.logbookEntriesError || (state.logbookEntriesReady ? "" : "Logboekgegevens laden…"))}</p>
     </section>
   `;
+  if(isRacePaceWorkout(selected)||isCompromisedWorkout(selected)){
+   const owner=state.supabaseUser?.id,target=document.querySelector("#workoutStructureReview");
+   if(owner&&target)mountWorkoutStructureReview({target,workout:selected,owner,
+    active:()=>state.supabaseUser?.id===owner&&state.selectedWorkoutId===selected.id,
+    load:async(...args)=>(await loadSupabaseModule()).getWorkoutStructureReview(...args),
+    save:async(...args)=>(await loadSupabaseModule()).saveCompromisedStructure(...args)
+   }).catch(()=>{if(target.isConnected)target.textContent="Structuurcontrole niet beschikbaar.";});
+  }
 }
 
 function renderWorkoutRuntimeDebugProbe(workout, route) {
