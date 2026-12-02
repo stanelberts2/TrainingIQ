@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://cdn.jsdelivr.net; connect-src https://izbhhunefxtygkswwsjl.supabase.co; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+<title>TrainingIQ · ChatGPT-koppeling</title><link rel="stylesheet" href="./oauth.css"></head>
+<body><main><p class="eyebrow">TRAININGIQ / PRIVACY</p><h1>ChatGPT-koppeling</h1>
+<p>Met deze koppeling geef je ChatGPT alleen leesrechten op je eigen trainingen en Garmin-metingen. ChatGPT krijgt geen toegang tot je Garmin-sleutel, Supabase-beheer, GPS-routes of de mogelijkheid om trainingen te wijzigen.</p>
+<div id="status" role="status" aria-live="polite">Toegang controleren…</div>
+<section id="login" hidden><p>Log eerst in op TrainingIQ in een nieuw tabblad. Keer daarna terug naar deze pagina.</p><a href="./" target="_blank" rel="noopener noreferrer">Open TrainingIQ</a><button type="button" id="retry">Controleer login opnieuw</button></section>
+<section id="consent" hidden><h2>Toestemming geven</h2><p>Bevestig uitsluitend als je deze koppeling zojuist zelf vanuit ChatGPT hebt gestart. Controleer het bestemmingsadres.</p><p id="redirect" class="mono"></p><p id="client" class="mono"></p>
+<ul><li>Trainingsoverzichten, individuele laps en krachtsegmenten</li><li>Garmin-activiteitgegevens, HRV, slaap, rusthartslag, Body Battery en stress</li><li>Geplande sessies, trainingsdoelen en opgeslagen persoonlijke records</li><li>Alleen lezen; geen gegevens wijzigen of verwijderen</li></ul>
+<div class="actions"><button type="button" id="approve">Toegang toestaan</button><button type="button" id="deny" class="secondary">Weigeren</button></div></section>
+<section id="manage" hidden><h2>Toegang intrekken</h2><p>Je kunt alle bestaande TrainingIQ-ChatGPT-toegang direct intrekken. Eerder in ChatGPT opgehaalde gegevens worden hiermee niet uit chats verwijderd.</p><button id="revoke" type="button" class="secondary">Alle ChatGPT-toegang intrekken</button></section>
+<a href="./">Terug naar TrainingIQ</a></main><script type="module" src="./data/oauthConsent.js"></script></body></html>

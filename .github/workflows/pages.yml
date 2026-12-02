@@ -28,7 +28,7 @@ jobs:
       - name: Prepare static site
         run: |
           mkdir -p _site
-          cp index.html styles.css app.js icon.svg manifest.webmanifest sw.js _site/
+          cp index.html styles.css app.js icon.svg manifest.webmanifest sw.js oauth.html oauth.css _site/
           cp -R data lib _site/
 
       - name: Configure Pages
