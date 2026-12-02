@@ -8583,6 +8583,12 @@ function setAuthGate(user = state.supabaseUser) {
     activeDataOwner=nextOwner;privateReferenceOwner=null;RUN_TEST_PROFILE=emptyRunProfile();Z2_RUN_BASELINE=emptyRunBaseline();
     clearWorkoutSession();state.workouts=[];state.selectedWorkoutId=null;state.coachMessages=[];state.cloudLoaded=false;
     if(els.coachMessages)els.coachMessages.textContent="";
+    if(els.coachInput)els.coachInput.value="";
+    state.calendarOpen=false;
+    if(els.calendarGrid)els.calendarGrid.textContent="";
+    if(els.agendaList)els.agendaList.textContent="";
+    if(els.stravaStatus)els.stravaStatus.textContent="";
+    if(els.workoutForm?.reset)els.workoutForm.reset();
     if(els.appShell)els.appShell.hidden=true;
   }
   v1Workspace.resetForUser(user?.id || null);
@@ -8607,6 +8613,7 @@ function setAuthGate(user = state.supabaseUser) {
   if (els.appShell) els.appShell.hidden = !isLoggedIn;
   document.body.classList.toggle("is-authenticated", isLoggedIn);
   document.body.classList.toggle("is-auth-required", !isLoggedIn);
+  if(!isLoggedIn)render();
 }
 
 function updateSupabaseStatus(message, tone = "idle") {
@@ -10057,7 +10064,6 @@ async function handleSupabaseSignOut() {
     updateAuthStatus("Uitgelogd.", "idle");
     updateSupabaseStatus("Uitgelogd bij Supabase.", "idle");
     render();
-    if(typeof window!=="undefined"&&window.location?.reload)window.location.reload();
   } catch (error) {
     updateSupabaseStatus(explainAuthError(error), "error");
   }
@@ -12023,6 +12029,10 @@ function init() {
   setAuthGate(null);
   detectPasswordRecovery();
   refreshSupabaseUser();
+  loadSupabaseModule().then(m=>m.watchAuthChanges?.((event,user)=>{
+    if(event==="SIGNED_OUT"){state.supabaseUser=null;setAuthGate(null);}
+    else if(event==="SIGNED_IN"&&activeDataOwner&&user?.id!==activeDataOwner)refreshSupabaseUser();
+  })).catch(()=>{});
   updateStravaStatus("Strava nog niet gekoppeld.");
   handleStravaCallbackResult();
   render();
