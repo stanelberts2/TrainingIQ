@@ -74,13 +74,28 @@ export function createV2({getUser,go,analysis,openWorkout}){
   grid(metrics.slice(8).map(([k,n,u])=>{const m=lastMeasurement(garmin,k);return card(n,m?val(k,m.value,u):"—",m?"Laatste meting "+date(m.date):"Geen meting");}).join(""))+
   '<article class="panel"><div class="panel-header"><h2>Dagdetail</h2><label>Datum<select id="v2RecoveryDay">'+opt(garmin.map(r=>[r.calendar_date,date(r.calendar_date)]),day.calendar_date)+'</select></label></div><dl class="v2-day-grid">'+dayRows.map(([n,v])=>'<div><dt>'+esc(n)+'</dt><dd>'+esc(v)+'</dd></div>').join("")+'</dl><p class="v2-subtle">Garmin-schattingen, geen medische beoordeling. Training Readiness en lactaatdrempel zijn nog niet geïntegreerd.</p></article>';
  }
- function exportCombined(){
+ async function exportCombined(button){
   if(!owner||getUser()?.id!==owner||combinedState!=="ready")return;
-  const to=amsterdamDay(),from=shiftDay(to,-89);
-  const rows=between(combined,from,to,"date");
-  const payload={schema:"trainingiq-combined-summary-v1",exported_at:new Date().toISOString(),from,to,workouts:rows,recovery:gs==="ready"?between(garmin,from,to):[],notes:["Combined summary only, no raw source payloads or individual laps.","Missing values are null. Garmin timer duration and stored workout duration may differ.","The export contains private training and recovery data. Share only intentionally."]};
-  const url=URL.createObjectURL(new Blob([JSON.stringify(payload,null,2)],{type:"application/json"}));
-  const link=document.createElement("a");link.href=url;link.download="trainingiq-combined-"+to+".json";document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  const who=owner,id=token,to=amsterdamDay(),from=shiftDay(to,-89);
+  const safe=()=>owner===who&&getUser()?.id===who&&token===id;
+  button.disabled=true;const original=button.textContent;button.textContent="Export voorbereiden…";
+  try{
+   const {getSupabaseClient}=await import("../lib/supabase.js");const client=getSupabaseClient();if(!client||!safe())return;
+   const rows=between(combined,from,to,"date"),laps=[];
+   const ids=new Set(rows.map(r=>r.id));
+   for(let offset=0;offset<30000;offset+=500){
+    const r=await client.from("trainingiq_combined_laps").select("combined_id,date,source_series,source_record_id,lap_index,start_offset_seconds,duration_seconds,elapsed_seconds,distance_meters,avg_hr,max_hr,avg_speed_mps,label,exercise_type,lap_role,effort_goal,original_pace").eq("user_id",who).gte("date",from).lte("date",to).order("combined_id").order("source_series").order("source_record_id").order("lap_index").range(offset,offset+499);
+    if(r.error)throw r.error;if(!safe())return;
+    laps.push(...(r.data||[]).filter(l=>ids.has(l.combined_id)));
+    if((r.data||[]).length<500)break;
+    if(offset===29500)throw Error("Export limit");
+   }
+   if(!safe())return;
+   const payload={schema:"trainingiq-combined-v2",exported_at:new Date().toISOString(),from,to,workouts:rows,laps,recovery:gs==="ready"?between(garmin,from,to):[],notes:["Source-labelled lap series overlap; never sum across them.","Missing values are null. Garmin timer duration and stored workout duration may differ.","Private training and recovery data. Share only intentionally."]};
+   const url=URL.createObjectURL(new Blob([JSON.stringify(payload,null,2)],{type:"application/json"}));
+   const link=document.createElement("a");link.href=url;link.download="trainingiq-combined-"+to+".json";document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+  }catch{if(safe())window.alert("Export niet voltooid. Probeer opnieuw; er is geen onvolledig bestand geëxporteerd.");}
+  finally{button.disabled=false;button.textContent=original;}
  }
  function sportPage(sport,id){
   const node=el(id);if(!node)return;if(!owner||ws!=="ready"){node.innerHTML='<p class="v2-empty">'+esc(msg(ws))+'</p>';return;}
@@ -101,7 +116,7 @@ export function createV2({getUser,go,analysis,openWorkout}){
  function bind(){
   document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")syncOnOpen();});
   window.addEventListener("pageshow",()=>syncOnOpen());
-  document.addEventListener("click",e=>{const b=e.target.closest("[data-v2-refresh],[data-v2-analysis],[data-v2-go],[data-v2-open],[data-v2-export-combined]");if(!b)return;if(b.hasAttribute("data-v2-export-combined"))exportCombined();else if(b.hasAttribute("data-v2-refresh"))refresh();else if(b.dataset.v2Analysis)analysis(b.dataset.v2Analysis);else if(b.dataset.v2Go)go(b.dataset.v2Go);else if(b.dataset.v2Open)openWorkout(b.dataset.v2Open);});
+  document.addEventListener("click",e=>{const b=e.target.closest("[data-v2-refresh],[data-v2-analysis],[data-v2-go],[data-v2-open],[data-v2-export-combined]");if(!b)return;if(b.hasAttribute("data-v2-export-combined"))exportCombined(b);else if(b.hasAttribute("data-v2-refresh"))refresh();else if(b.dataset.v2Analysis)analysis(b.dataset.v2Analysis);else if(b.dataset.v2Go)go(b.dataset.v2Go);else if(b.dataset.v2Open)openWorkout(b.dataset.v2Open);});
   document.addEventListener("change",e=>{if(e.target.id==="v2RecoveryPeriod"){period=Number(e.target.value);recovery();}else if(e.target.id==="v2Metric"){metric=e.target.value;recovery();}else if(e.target.id==="v2RecoveryDay"){selected=e.target.value;recovery();}else if(e.target.hasAttribute("data-v2-sport-period")){sportPeriod=Number(e.target.value);paint();}});
  }
  return {bind,resetForUser,refresh};
