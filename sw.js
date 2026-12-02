@@ -1,7 +1,7 @@
 // A network-first app shell prevents old JavaScript from being served indefinitely
 // after GitHub Pages publishes a new version. Cached copies remain available offline.
 const CACHE_PREFIX = "trainiq-";
-const CACHE_NAME = "trainiq-v2-84";
+const CACHE_NAME = "trainiq-privacy-v1";
 const APP_FILES = ["./", "./index.html", "./styles.css", "./app.js", "./data/v2Dashboard.js", "./data/v2Helpers.js", "./manifest.webmanifest", "./icon.svg"];
 const APP_SCOPE = new URL(self.registration.scope);
 
@@ -24,6 +24,7 @@ self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
   const requestUrl = new URL(event.request.url);
   if (requestUrl.origin !== APP_SCOPE.origin || !requestUrl.pathname.startsWith(APP_SCOPE.pathname)) return;
+  if (requestUrl.search || requestUrl.hash) return;
 
   // Never cache login/recovery links or other query-bearing navigations.
   if (event.request.mode === "navigate" && requestUrl.search) return;
