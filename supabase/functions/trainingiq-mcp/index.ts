@@ -80,7 +80,7 @@ async function consent(req:Request){
 async function token(req:Request){
  if(!(req.headers.get("content-type")??"").toLowerCase().startsWith("application/x-www-form-urlencoded"))return oauthError("invalid_request");
  const p=uniqueParams(new URLSearchParams(await smallBody(req,8192)));
- if(!isUuid(p.client_id)||p.resource!==RESOURCE||(p.scope&&p.scope!==SCOPE))return oauthError("invalid_request");
+ if(!isUuid(p.client_id)||(p.resource!==RESOURCE&&!(p.grant_type==="refresh_token"&&!p.resource))||(p.scope&&p.scope!==SCOPE))return oauthError("invalid_request");
  let secret,challenge="",redirect="";
  if(p.grant_type==="authorization_code"){
   if(!validOpaque(p.code)||!validVerifier(p.code_verifier)||!allowedRedirect(p.redirect_uri))return oauthError("invalid_grant");
@@ -116,7 +116,7 @@ Deno.serve(async(req:Request)=>{
   if(path.endsWith("/token")&&req.method==="POST")return await token(req);
   if(path.endsWith("/revoke")&&req.method==="POST")return await revoke(req);
   if(path.endsWith("/mcp")){
-   if(req.method==="GET")return bearer(req)?new Response(null,{status:405,headers:{...base,Allow:"POST"}}):authError();
+   if(req.method==="GET")return await oauthOwner(req)?new Response(null,{status:405,headers:{...base,Allow:"POST"}}):authError();
    if(req.method!=="POST")return json({error:"method_not_allowed"},405,{Allow:"POST"});
    const owner=await oauthOwner(req);if(!owner)return authError();
    const body=await bodyJson(req,65536),r=await dispatchMcp(c,owner,body);
