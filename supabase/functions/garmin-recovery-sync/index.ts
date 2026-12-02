@@ -29,25 +29,34 @@ Deno.serve(async(req:Request)=>{
    if(result.error)throw Error("activity_summary_write_failed");
    });
    if(!["complete","partial"].includes(audit.status))return audit;
-   let fit_status="complete",fit_processed=0;
+   let fit_status="complete",fit_processed=0,stream_processed=0;
    try{
     const since=new Date(Date.parse(job.end_date+"T00:00:00Z")-91*86400000).toISOString().slice(0,10);
-    const [activities,processed]=await Promise.all([
+    const [activities,processed,streams]=await Promise.all([
      c.from("garmin_activity_summary").select("activity_id,start_local").eq("user_id",job.user_id).gte("start_local",since+"T00:00:00").order("start_local",{ascending:false}).limit(1000),
-     c.from("garmin_fit_audit").select("activity_id,status,fetched_at").eq("user_id",job.user_id).order("fetched_at",{ascending:false}).limit(1000)
+     c.from("garmin_fit_audit").select("activity_id,status,fetched_at").eq("user_id",job.user_id).order("fetched_at",{ascending:false}).limit(1000),
+     c.from("garmin_fit_streams").select("activity_id,status,fetched_at").eq("user_id",job.user_id).order("fetched_at",{ascending:false}).limit(1000)
     ]);
-    if(activities.error||processed.error)throw Error("fit_query_failed");
-    const seen=new Set((processed.data||[]).filter(r=>["complete","no_laps","invalid_fit","too_large"].includes(r.status)||Date.now()-Date.parse(r.fetched_at)<86400000).map(r=>r.activity_id));
+    if(activities.error||processed.error||streams.error)throw Error("fit_query_failed");
+    const seen=new Set((streams.data||[]).filter(r=>["complete","no_records","invalid_fit","too_large"].includes(r.status)||Date.now()-Date.parse(r.fetched_at)<86400000).map(r=>r.activity_id));
+    const prior=new Map((processed.data||[]).map(r=>[r.activity_id,r.status]));
     const pending=(activities.data||[]).filter(r=>!seen.has(r.activity_id)).slice(0,2);
     for(const a of pending){
      const result=await fetchFitAudit(token,a.activity_id,decodeFitArchive);
-     const saved=await c.from("garmin_fit_audit").upsert({user_id:job.user_id,activity_id:a.activity_id,status:result.status,laps:result.laps,fetched_at:new Date().toISOString()},{onConflict:"user_id,activity_id"});
-     if(saved.error)throw Error("fit_save_failed");
+     const fetched_at=new Date().toISOString();
+     if(["complete","no_laps"].includes(result.status)||!["complete","no_laps"].includes(prior.get(a.activity_id)||"")){
+      const saved=await c.from("garmin_fit_audit").upsert({user_id:job.user_id,activity_id:a.activity_id,status:result.status,laps:result.laps,fetched_at},{onConflict:"user_id,activity_id"});
+      if(saved.error)throw Error("fit_save_failed");
+     }
+     const stream=result.stream??{status:result.status==="complete"||result.status==="no_laps"?"invalid_fit":result.status,points:[],timer_events:[],coverage:{}};
+     const streamSaved=await c.from("garmin_fit_streams").upsert({user_id:job.user_id,activity_id:a.activity_id,...stream,fetched_at},{onConflict:"user_id,activity_id"});
+     if(streamSaved.error)throw Error("fit_stream_save_failed");
+     stream_processed++;
      fit_processed++;
      if([401,429].includes(result.httpStatus??0)){fit_status="rate_or_auth_limit";break;}
     }
    }catch{fit_status="failed";}
-   return {...audit,fit_status,fit_processed};
+   return {...audit,fit_status,fit_processed,stream_processed};
   });
  }catch{result={status:"failed",sources:[]};}
  const status=["complete","partial"].includes(result.status)?result.status:"failed";

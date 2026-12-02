@@ -1,3 +1,4 @@
+import {normalizeFitStreams} from "./fitStreams.js";
 import {GARMIN_BASE} from "../garmin-connection-check/garminCore.js";
 const MAX_ZIP=8*1024*1024,MAX_FIT=12*1024*1024;
 const finite=(v,min=0,max=Infinity)=>typeof v==="number"&&Number.isFinite(v)&&v>=min&&v<=max?v:null;
@@ -25,7 +26,11 @@ export async function fetchFitAudit(token,id,decode,fetcher=fetch){
  if(!response.ok)return {status:"unavailable",laps:[],httpStatus:response.status};
  try{
   const bytes=await boundedBody(response,MAX_ZIP);
-  const laps=normalizeFitLaps(await decode(bytes,MAX_FIT));
-  return {status:laps.length?"complete":"no_laps",laps};
+  const decoded=await decode(bytes,MAX_FIT);
+  const laps=normalizeFitLaps(Array.isArray(decoded)?decoded:decoded.laps);
+  let stream;
+  try{stream=Array.isArray(decoded)?null:normalizeFitStreams(decoded.records,decoded.events);}
+  catch(e){stream={status:e?.message==="too_large"?"too_large":"invalid_fit",points:[],timer_events:[],coverage:{}};}
+  return {status:laps.length?"complete":"no_laps",laps,...(stream?{stream}:{})};
  }catch(e){return {status:e?.message==="too_large"?"too_large":"invalid_fit",laps:[]};}
 }
