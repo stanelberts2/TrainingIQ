@@ -32,7 +32,7 @@ test("wrong count or impossible station times do not fabricate measurements",()=
  }
 });
 test("ambiguous mappings remain unassigned",()=>{
- const b=parseCompromisedDescription("100m\nwall balls\n100m");
- const r=alignCompromisedLaps(b,laps([100,30,30,100]));
+ const b=parseCompromisedDescription("wall balls\nsled push\nlunges\nbbj");
+ const r=alignCompromisedLaps(b,laps([100,30,100,30,100]));
  assert.equal(r.matched,false);
 });
