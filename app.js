@@ -8736,8 +8736,8 @@ function scheduleAutoDailySync() {
     }finally{state.autoDailySyncStarted=false;}
   },1200);
 }
-document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")scheduleAutoDailySync();});
-window.addEventListener("pageshow",()=>scheduleAutoDailySync());
+document.addEventListener?.("visibilitychange",()=>{if(document.visibilityState==="visible")scheduleAutoDailySync();});
+if(typeof window!=="undefined")window.addEventListener?.("pageshow",()=>scheduleAutoDailySync());
 
 async function loadCloudWorkoutsIfUseful() {
   if (state.cloudLoaded || !hasSupabaseConfig() || !state.supabaseUser) return;
