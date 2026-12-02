@@ -3,8 +3,9 @@ import {getValidStravaToken} from "../_shared/strava_client.js";
 import {mapStravaActivityToWorkoutRows} from "../_shared/strava_mapper.js";
 import {normalizeStrava,normalizeIntervals,deduplicate,recentRange} from "./sourceSummary.js";
 const reply=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{"Content-Type":"application/json","Cache-Control":"no-store"}});
-async function fetchJson(url:string,authorization:string,expectArray=true){
+async function fetchJson(url:string,authorization:string,expectArray=true,allowMissing=false){
  const r=await fetch(url,{headers:{Authorization:authorization,Accept:"application/json"},redirect:"error",signal:AbortSignal.timeout(15000)});
+ if(r.status===404&&allowMissing)return expectArray?[]:{};
  if(!r.ok)throw Error("provider_http_"+r.status);
  const length=Number(r.headers.get("content-length"));if(length>2_000_000)throw Error("too_large");
  const reader=r.body?.getReader();if(!reader)throw Error("missing_body");let total=0;const chunks=[];try{for(;;){const {done,value}=await reader.read();if(done)break;total+=value.length;if(total>2_000_000){await reader.cancel();throw Error("too_large");}chunks.push(value);}}finally{reader.releaseLock();}
@@ -42,8 +43,8 @@ Deno.serve(async(req:Request)=>{
         const base="https://www.strava.com/api/v3/activities/"+id,auth="Bearer "+token;
         const activity=await fetchJson(base+"?include_all_efforts=true",auth,false);
         if(String(activity.id)!==id)throw Error("activity_id_mismatch");
-        const laps=await fetchJson(base+"/laps",auth);
-        const streams=await fetchJson(base+"/streams?keys=time,distance,heartrate,velocity_smooth,altitude,grade_smooth,temp&key_by_type=true",auth,false);
+        const laps=await fetchJson(base+"/laps",auth,true,true);
+        const streams=await fetchJson(base+"/streams?keys=time,distance,heartrate,velocity_smooth,altitude,grade_smooth,temp&key_by_type=true",auth,false,true);
         const mapped=mapStravaActivityToWorkoutRows(activity,laps,owner,streams);
         // Keep the existing mapped training metrics, omit location fields from newly imported raw records.
         const rawActivity={...mapped.workout.raw_payload.strava_activity};
