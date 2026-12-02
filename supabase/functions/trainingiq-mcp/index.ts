@@ -10,7 +10,7 @@ const base={"Cache-Control":"no-store","Pragma":"no-cache","X-Content-Type-Optio
 const cors={"Access-Control-Allow-Origin":APP_ORIGIN,"Access-Control-Allow-Headers":"authorization, content-type","Access-Control-Allow-Methods":"POST, OPTIONS","Vary":"Origin"};
 const json=(value:unknown,status=200,extra={})=>new Response(JSON.stringify(value),{status,headers:{...base,"Content-Type":"application/json",...extra}});
 const oauthError=(error:string,status=400)=>json({error},status);
-const authError=()=>json({error:"invalid_token"},401,{"WWW-Authenticate":'Bearer resource_metadata="'+META+'", scope="'+SCOPE+'", error="invalid_token"'});
+const authError=async()=>json({error:"invalid_token"},401,{"WWW-Authenticate":await issuanceEnabled()?'Bearer resource_metadata="'+META+'", scope="'+SCOPE+'", error="invalid_token"':'Bearer error="invalid_token"'});
 function bearer(req:Request){const h=req.headers.get("authorization")??"";return h.startsWith("Bearer ")?h.slice(7):"";}
 async function smallBody(req:Request,max=32768){
  const length=Number(req.headers.get("content-length"));if(length>max)throw Error("invalid_request");
@@ -106,6 +106,7 @@ async function revoke(req:Request){
 Deno.serve(async(req:Request)=>{
  const url=new URL(req.url);const path=url.pathname;
  try{
+  if(path.includes("/.well-known/")&&!(await issuanceEnabled()))return oauthError("temporarily_unavailable",503);
   if(req.method==="GET"&&path.endsWith("/.well-known/oauth-authorization-server"))return json({issuer:ISSUER,authorization_endpoint:ISSUER+"/authorize",token_endpoint:ISSUER+"/token",registration_endpoint:ISSUER+"/register",revocation_endpoint:ISSUER+"/revoke",response_types_supported:["code"],grant_types_supported:["authorization_code","refresh_token"],token_endpoint_auth_methods_supported:["none"],revocation_endpoint_auth_methods_supported:["none"],code_challenge_methods_supported:["S256"],scopes_supported:[SCOPE],authorization_response_iss_parameter_supported:true});
   if(req.method==="GET"&&(/\/\.well-known\/oauth-protected-resource(?:\/mcp)?$/.test(path)))return json({resource:RESOURCE,authorization_servers:[ISSUER],scopes_supported:[SCOPE],bearer_methods_supported:["header"],resource_name:"TrainingIQ"});
   if(path.endsWith("/consent")){
