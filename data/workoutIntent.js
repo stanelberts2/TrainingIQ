@@ -67,3 +67,55 @@ export function targetRepeatDistance(w={}){
  const match=String(w.title||"").match(/\b\d+\s*[x×]\s*(\d+(?:[.,]\d+)?)\s*(km|k|m)\b/i);
  return match?Number(match[1].replace(",","."))*(match[2].toLowerCase()==="m"?1:1000):0;
 }
+
+// Align ordered description blocks to actual laps, allowing one optional short
+// transition between consecutive blocks. Accept only a unique complete mapping.
+// Description distances are user-authorized assumptions for runs, not sensor distances.
+export function alignCompromisedLaps(blocks=[],laps=[],source="unknown"){
+ const unaligned=reason=>({matched:false,reason,blocks:blocks.map(b=>({...b,
+  ...(b.exercise==="run"&&b.distanceMeters>0&&!b.review?{actualDistanceMeters:b.distanceMeters,distanceSource:"description_assumed"}:{})}))});
+ if(!blocks.length||blocks.length>100||blocks.some(b=>b.review||b.exercise==="unknown"))return unaligned("Beschrijving bevat onduidelijke onderdelen; controleer de volgorde.");
+ const ordered=[...laps].sort((a,b)=>Number(a.intervalIndex)-Number(b.intervalIndex));
+ if(ordered.length<blocks.length||ordered.length>2*blocks.length-1||ordered.some(l=>!Number.isFinite(Number(l.durationSeconds))||Number(l.durationSeconds)<=0))return unaligned("Aantal of duur van de laps past niet eenduidig bij de beschrijving.");
+ const duration=l=>Number(l.durationSeconds);
+ function mainFits(b,l){
+  if(!l)return false;const t=duration(l);
+  if(b.exercise==="run"){
+   if(!(b.distanceMeters>0))return false;
+   const pace=t*1000/b.distanceMeters;
+   return pace>=120&&pace<=900;
+  }
+  if(b.durationSeconds>0)return Math.abs(t-b.durationSeconds)<=Math.max(15,b.durationSeconds*.3);
+  return t>=20;
+ }
+ function isTransition(l,previous,next){
+  if(!l||!previous||!next)return false;
+  const t=duration(l);
+  return t<=60&&t<=.55*Math.min(duration(previous),duration(next));
+ }
+ const memo=new Map();
+ function find(i,j){
+  const key=i+":"+j;if(memo.has(key))return memo.get(key);
+  if(i===blocks.length)return j===ordered.length?[[]]:[];
+  if(!mainFits(blocks[i],ordered[j]))return [];
+  const paths=[];
+  for(const skip of i===blocks.length-1?[0]:[0,1]){
+   if(skip&&!isTransition(ordered[j+1],ordered[j],ordered[j+2]))continue;
+   for(const tail of find(i+1,j+1+skip)){
+    paths.push([{blockIndex:i,lapIndex:j,transitionIndex:skip?j+1:null},...tail]);if(paths.length>=2)break;
+   }
+   if(paths.length>=2)break;
+  }
+  memo.set(key,paths);return paths;
+ }
+ const matches=find(0,0);
+ if(matches.length!==1)return unaligned(matches.length?"Meerdere lapindelingen mogelijk; controleer handmatig.":"Laptijden passen niet eenduidig bij de onderdelen.");
+ const result=[];
+ const provenance=l=>({actualDurationSeconds:duration(l),durationSource:source,sourceLapIndex:l.intervalIndex,measuredAvgHr:Number(l.avgHr)>=35&&Number(l.avgHr)<=230?Number(l.avgHr):null});
+ for(const m of matches[0]){
+  const b=blocks[m.blockIndex],l=ordered[m.lapIndex];
+  result.push({...b,...provenance(l),...(b.exercise==="run"?{actualDistanceMeters:b.distanceMeters,distanceSource:"description_assumed"}:{})});
+  if(m.transitionIndex!==null)result.push({label:"Transition",exercise:"transition",description:"Gemeten wissel",...provenance(ordered[m.transitionIndex])});
+ }
+ return {matched:true,reason:"",blocks:result};
+}

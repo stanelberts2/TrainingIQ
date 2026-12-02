@@ -1,4 +1,4 @@
-import {isRacePaceWorkout,isCompromisedWorkout,sourceDescription,parseCompromisedDescription,reconstructRacePaceBlocks,targetRepeatDistance} from "./workoutIntent.js";
+import {isRacePaceWorkout,isCompromisedWorkout,sourceDescription,parseCompromisedDescription,alignCompromisedLaps,reconstructRacePaceBlocks,targetRepeatDistance} from "./workoutIntent.js";
 import {getPreferredAnalysisLaps} from "./analysisLaps.js";
 const append=(parent,tag,text)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=String(text);parent.append(e);return e;};
 const clock=n=>{const s=Math.round(Number(n));return Number.isFinite(s)&&s>0?Math.floor(s/60)+":"+String(s%60).padStart(2,"0"):"—";};
@@ -16,7 +16,7 @@ export async function mountWorkoutStructureReview({target,workout,owner,load,sav
  target.replaceChildren();
  const source=data?.source||{},saved=data?.saved;
  if(data?.error)append(target,"p","Broncontrole niet volledig beschikbaar. Alleen lokale brongegevens getoond.");
- if(isRacePaceWorkout(workout)){
+ if(isRacePaceWorkout(workout)&&!isCompromisedWorkout(workout)){
   append(target,"strong","Race pace · werkelijke blokken (voorstel)");
   const fit=fitLaps(source.garmin_laps),selection=getPreferredAnalysisLaps(workout);
   const laps=fit.length?fit:selection.laps;
@@ -35,32 +35,82 @@ export async function mountWorkoutStructureReview({target,workout,owner,load,sav
   return;
  }
  append(target,"strong","Compromised running · trainingsstructuur");
- append(target,"p","Beschrijving is de geplande structuur. Vul zelf werkelijk uitgevoerde waarden in; metingen worden niet verzonnen of overschreven.");
+ append(target,"p","Loopafstand uit je beschrijving; tijd uit de originele laps. Transitions blijven afzonderlijk. Vul zelf stationsafstanden en herhalingen in; deze worden niet uit loopband-GPS afgeleid.");
+ const fit=fitLaps(source.garmin_laps),selection=getPreferredAnalysisLaps(workout);
+ const lapSource=fit.length?"garmin_fit":selection.source;
+ // Automatic splits are not reliable evidence of station/transition boundaries.
+ const laps=fit.length?fit:selection.source==="strava"||selection.source==="intervals_icu_manual"?selection.laps:[];
+ const alignmentStatus=append(target,"p");
  const desc=append(target,"textarea");desc.rows=5;desc.maxLength=10000;desc.setAttribute("aria-label","Trainingsbeschrijving");desc.value=saved?.description??source.strava_description??sourceDescription(workout);
- const parse=append(target,"button","Lees beschrijving");parse.type="button";parse.className="ghost-button compact-button";
+ const parse=append(target,"button","Lees beschrijving");parse.type="button";parse.className="ghost-button compact-button";parse.textContent="Koppel beschrijving aan laps";
  const box=append(target,"div");box.className="workout-detail-table";
  const add=append(target,"button","Voeg onderdeel toe");add.type="button";add.className="ghost-button compact-button";
  const button=append(target,"button","Sla uitgevoerde blokken op");button.type="button";button.className="primary-button compact-button";button.disabled=Boolean(data?.error);
  const message=append(target,"p");message.setAttribute("role","status");
  let rows=[];
- function capture(){return rows.map(({base,label,distance,duration,reps})=>({...base,label:label.value.slice(0,120),actualDistanceMeters:bounded(distance.value,100000),actualDurationSeconds:bounded(duration.value,86400),actualReps:bounded(reps.value,100000)}));}
+ function capture(){return rows.map(({base,label,distance,duration,reps})=>{
+  const d=distance?bounded(distance.value,100000):null,t=bounded(duration.value,86400);
+  return {...base,label:label.value.slice(0,120),actualDistanceMeters:d,actualDurationSeconds:t,
+   actualReps:reps?bounded(reps.value,100000):null,
+   distanceSource:d===null?null:d===base.actualDistanceMeters?(base.distanceSource||"user_entered"):"user_entered",
+   durationSource:t===null?null:t===base.actualDurationSeconds?(base.durationSource||"user_entered"):"user_entered"};
+ });}
  function render(blocks){
   box.replaceChildren();rows=[];
   for(const base of blocks.slice(0,200)){
    const row=append(box,"div");row.className="workout-detail-section";
+   const transition=base.exercise==="transition",run=base.exercise==="run";
    const label=append(row,"input");label.value=base.label||"Onderdeel";label.maxLength=120;label.setAttribute("aria-label","Onderdeel");
-   append(row,"p",["Voorgeschreven:",base.distanceMeters==null?null:base.distanceMeters+" m",base.durationSeconds==null?null:clock(base.durationSeconds),base.reps==null?null:base.reps+" reps",base.plannedPace?base.plannedPace+"/km":null,base.review?"· controleer de beschrijving":null].filter(Boolean).join(" "));
+   append(row,"p",[
+    base.sourceLapIndex!=null?"Lap "+base.sourceLapIndex+" · "+(base.durationSource==="garmin_fit"?"Garmin FIT":base.durationSource==="strava"?"Strava":base.durationSource==="user_entered"?"handmatig gecorrigeerd":"lapbron"):null,
+    run&&base.distanceSource==="description_assumed"?"Afstand uit beschrijving":null,
+    !run&&!transition&&base.durationSeconds!=null?"Gepland "+clock(base.durationSeconds):null,
+    !run&&!transition&&base.reps!=null?"Gepland "+base.reps+" reps":null,
+    base.review?"Controleer de beschrijving":null
+   ].filter(Boolean).join(" · "));
    const grid=append(row,"div");grid.className="z2-detail-grid";
-   const field=(title,value,max)=>{const lab=append(grid,"label",title);const e=append(lab,"input");e.type="number";e.min="0";e.max=String(max);e.step="1";e.value=value??"";return e;};
-   rows.push({base,label,distance:field("Uitgevoerd (m)",base.actualDistanceMeters,100000),duration:field("Uitgevoerd (s)",base.actualDurationSeconds,86400),reps:field("Uitgevoerd (reps)",base.actualReps,100000)});
+   const field=(title,value,max,step="1")=>{const lab=append(grid,"label",title);const e=append(lab,"input");e.type="number";e.min="0";e.max=String(max);e.step=step;e.value=value??"";return e;};
+   const distance=transition?null:field(run?"Loopafstand (m)":"Uitgevoerd (m)",base.actualDistanceMeters,100000,"any");
+   const duration=field("Tijd (s)",base.actualDurationSeconds,86400,"any");
+   const reps=transition||run?null:field("Uitgevoerd (reps)",base.actualReps,100000);
+   const summary=append(row,"p");
+   function refresh(){const d=Number(distance?.value),t=Number(duration.value);summary.textContent=[t>0?"Tijd: "+clock(t):null,run&&d>0&&t>0?"Pace: "+clock(t*1000/d)+"/km":null,base.measuredAvgHr!=null?"Gem. HF: "+Math.round(base.measuredAvgHr)+" bpm":null].filter(Boolean).join(" · ");}
+   distance?.addEventListener("input",refresh);duration.addEventListener("input",refresh);refresh();
+   rows.push({base,label,distance,duration,reps});
   }
  }
- render(Array.isArray(saved?.blocks)?saved.blocks:parseCompromisedDescription(desc.value));
- parse.addEventListener("click",()=>{if(rows.some(r=>r.distance.value||r.duration.value||r.reps.value)){message.textContent="Er zijn ingevulde resultaten. Bewaar eerst je wijzigingen; herlezing kan de volgorde veranderen.";return;}render(parseCompromisedDescription(desc.value));});
+ function align(){
+  const result=alignCompromisedLaps(parseCompromisedDescription(desc.value),laps,lapSource);
+  alignmentStatus.textContent=result.matched?"Laps gekoppeld: "+laps.length+" gemeten laps, inclusief transitions. Controleer en sla op.":result.reason+" Loopafstanden uit beschrijving zijn ingevuld; tijden niet automatisch toegewezen.";
+  return result.blocks;
+ }
+ if(Array.isArray(saved?.blocks)&&saved.blocks.length){
+  render(saved.blocks);
+  alignmentStatus.textContent="Eerder opgeslagen blokken behouden. Je kunt de laps opnieuw koppelen; ingevulde stationswaarden worden waar mogelijk behouden.";
+ }else render(align());
+ parse.addEventListener("click",()=>{
+  const existing=capture(),next=align();
+  const oldMain=existing.filter(b=>b.exercise!=="transition"),newMain=next.filter(b=>b.exercise!=="transition");
+  const same=oldMain.length===newMain.length&&oldMain.every((b,i)=>b.exercise===newMain[i].exercise&&b.description===newMain[i].description);
+  const oldTransitions=existing.filter(b=>b.exercise==="transition");
+  const newTransitions=next.filter(b=>b.exercise==="transition");
+  const edited=existing.some(b=>b.distanceSource==="user_entered"||b.durationSource==="user_entered"||b.actualReps!=null||b.exercise!=="run"&&b.actualDistanceMeters!=null);
+  if(edited&&(!same||oldTransitions.length!==newTransitions.length&&oldTransitions.some(b=>b.durationSource==="user_entered"))){message.textContent="De nieuwe volgorde wijkt af. Ingevulde gegevens blijven behouden; pas onderdelen handmatig aan.";return;}
+  let i=0;
+  render(next.map(b=>{
+   if(b.exercise==="transition"){const old=oldTransitions.find(x=>x.sourceLapIndex===b.sourceLapIndex);return old?.durationSource==="user_entered"?{...b,actualDurationSeconds:old.actualDurationSeconds,durationSource:old.durationSource}:b;}
+   const old=same?oldMain[i]:null;i++;
+   if(!old)return b;
+   return {...b,label:old.label||b.label,actualReps:old.actualReps,
+    ...(old.exercise!=="run"&&old.actualDistanceMeters!=null||old.distanceSource==="user_entered"?{actualDistanceMeters:old.actualDistanceMeters,distanceSource:"user_entered"}:{}),
+    ...(old.durationSource==="user_entered"?{actualDurationSeconds:old.actualDurationSeconds,durationSource:"user_entered"}:{})};
+  }));
+  message.textContent="Laps opnieuw gekoppeld. Controleer en sla op.";
+ });
  add.addEventListener("click",()=>render([...capture(),{label:"Onderdeel",exercise:"unknown",review:true}]));
  button.addEventListener("click",async()=>{
   if(!active()||!target.isConnected)return;
-  if(rows.some(r=>[r.distance,r.duration,r.reps].some(e=>!e.checkValidity()))){message.textContent="Controleer de ingevoerde getallen.";return;}
+  if(rows.some(r=>[r.distance,r.duration,r.reps].some(e=>e&&!e.checkValidity()))){message.textContent="Controleer de ingevoerde getallen.";return;}
   button.disabled=true;message.textContent="Opslaan…";
   try{const result=await save(owner,workout.id,desc.value,capture());if(result.error)throw result.error;if(active()&&target.isConnected)message.textContent="Trainingsstructuur opgeslagen.";}
   catch{if(active()&&target.isConnected)message.textContent="Opslaan niet gelukt. Probeer opnieuw.";}
