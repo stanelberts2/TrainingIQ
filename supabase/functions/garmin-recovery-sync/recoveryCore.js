@@ -23,7 +23,7 @@ export function splitDaily(payload,start,end,source){
  }
  return [...days].map(([calendar_date,payload])=>({calendar_date,payload}));
 }
-export async function collectRecovery(key,start,end,save,fetcher=fetch){
+export async function collectRecovery(key,start,end,save,fetcher=fetch,afterRecovery=null){
  const endpoints=rangeEndpoints(start,end);
  let auth;
  try{auth=await exchangeToken(key,fetcher);}catch{return {status:"network_error",sources:[]};}
@@ -44,5 +44,10 @@ export async function collectRecovery(key,start,end,save,fetcher=fetch){
   }catch{sources.push({source,state:"request_or_store_failed"});}
  }
  const stored=sources.filter(x=>x.state==="stored").length;
- return {status:stored===endpoints.length?"complete":stored?"partial":"failed",sources};
+ const result={status:stored===endpoints.length?"complete":stored?"partial":"failed",sources};
+ if(afterRecovery){
+  try{result.activity_audit=sources.some(s=>[401,429].includes(s.httpStatus))?{status:"skipped_auth_or_rate_limit"}:await afterRecovery(auth.token);}
+  catch{result.activity_audit={status:"failed"};}
+ }
+ return result;
 }
