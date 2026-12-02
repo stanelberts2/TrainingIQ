@@ -31,9 +31,8 @@ Deno.serve(async(req:Request)=>{
    if(!["complete","partial"].includes(audit.status))return audit;
    let fit_status="complete",fit_processed=0,stream_processed=0;
    try{
-    const since=new Date(Date.parse(job.end_date+"T00:00:00Z")-91*86400000).toISOString().slice(0,10);
     const [activities,processed,streams]=await Promise.all([
-     c.from("garmin_activity_summary").select("activity_id,start_local").eq("user_id",job.user_id).gte("start_local",since+"T00:00:00").order("start_local",{ascending:false}).limit(1000),
+     c.from("garmin_activity_summary").select("activity_id,start_local").eq("user_id",job.user_id).order("start_local",{ascending:false}).limit(1000),
      c.from("garmin_fit_audit").select("activity_id,status,fetched_at").eq("user_id",job.user_id).order("fetched_at",{ascending:false}).limit(1000),
      c.from("garmin_fit_streams").select("activity_id,status,fetched_at").eq("user_id",job.user_id).order("fetched_at",{ascending:false}).limit(1000)
     ]);
