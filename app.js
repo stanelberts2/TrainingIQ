@@ -37,6 +37,8 @@ import {
   importCsvWorkouts,
   importWorkouts,
   loadWorkouts as loadStoredWorkouts,
+  clearWorkoutSession,
+  clearLegacyWorkoutCache,
   resetWorkouts,
   saveWorkouts,
   sortWorkoutsByDate,
@@ -8580,7 +8582,7 @@ function setAuthGate(user = state.supabaseUser) {
   const nextOwner=user?.id||null;
   if(activeDataOwner!==nextOwner){
     activeDataOwner=nextOwner;privateReferenceOwner=null;RUN_TEST_PROFILE=emptyRunProfile();Z2_RUN_BASELINE=emptyRunBaseline();
-    state.workouts=[];state.selectedWorkoutId=null;state.coachMessages=[];state.cloudLoaded=false;
+    clearWorkoutSession();state.workouts=[];state.selectedWorkoutId=null;state.coachMessages=[];state.cloudLoaded=false;
     if(els.coachMessages)els.coachMessages.textContent="";
     if(els.appShell)els.appShell.hidden=true;
   }
@@ -8746,21 +8748,23 @@ if(typeof window!=="undefined")window.addEventListener?.("pageshow",()=>schedule
 
 async function loadCloudWorkoutsIfUseful() {
   if (state.cloudLoaded || !hasSupabaseConfig() || !state.supabaseUser) return;
+  const expectedOwner=state.supabaseUser.id;
   try {
     updateSupabaseStatus("Cloud-data wordt geladen...", "idle");
     const { loadSupabaseWorkouts } = await loadSupabaseModule();
     const { workouts, error } = await loadSupabaseWorkouts();
     if (error) throw error;
     const owner=state.supabaseUser?.id;
-    if(!owner||owner!==activeDataOwner)return;
+    if(!owner||owner!==expectedOwner||owner!==activeDataOwner)return;
     await loadPrivateRunReference(owner).catch(()=>{});
     if(state.supabaseUser?.id!==owner||activeDataOwner!==owner)return;
     applyCloudWorkouts(workouts, { allowEmptyReplace: true });
+    if(workouts.length)clearLegacyWorkoutCache();
     state.cloudLoaded = true;
     render();
     updateSupabaseStatus(`${state.workouts.length} workout(s) actief uit ${workouts.length ? "Supabase" : "lokale cache"}.`, "ready");
   } catch (error) {
-    updateSupabaseStatus(`Cloud laden lukte niet. Lokale cache blijft actief. ${explainSyncError(error)}`, "error");
+    updateSupabaseStatus(`Cloud laden lukte niet. Probeer opnieuw in te loggen. ${explainSyncError(error)}`, "error");
   }
 }
 
@@ -10047,6 +10051,7 @@ async function handleSupabaseSignOut() {
     const { signOut } = await loadSupabaseModule();
     const { error } = await signOut();
     if (error) throw error;
+    clearWorkoutSession();clearLegacyWorkoutCache();
     state.supabaseUser = null;
     state.cloudLoaded = false;
     setAuthGate(null);
@@ -10074,6 +10079,8 @@ async function handleSupabaseUpload() {
 }
 
 async function handleSupabaseDownload() {
+  const expectedOwner=state.supabaseUser?.id;
+  if(!expectedOwner)return;
   try {
     updateSupabaseStatus("Cloud workouts worden opgehaald...", "idle");
     const { loadSupabaseWorkouts } = await loadSupabaseModule();
@@ -10083,7 +10090,7 @@ async function handleSupabaseDownload() {
     state.cloudLoaded = true;
     render();
     updateSupabaseStatus(
-      workouts.length ? `${state.workouts.length} workout(s) uit Supabase geladen.` : "Supabase is leeg; lokale workouts blijven staan.",
+      workouts.length ? `${state.workouts.length} workout(s) uit Supabase geladen.` : "Supabase bevat geen workouts.",
       "ready",
     );
   } catch (error) {
