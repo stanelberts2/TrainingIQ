@@ -46,3 +46,18 @@ test("fetch verifies parent ownership before reading laps and segments",async()=
  const c={from(name){assert.equal(name,"trainingiq_connector_workouts");return {select(){return this;},eq(){return this;},maybeSingle(){return Promise.resolve({data:null,error:null});}};}};
  await assert.rejects(()=>readTool(c,"synthetic-owner","fetch",{id:"workout:other-owner"}),/not_found/);
 });
+
+test("combined history is bounded, owner-filtered, and excludes raw payloads",async()=>{
+ const seen=[];const rows=[{id:"synthetic-1",sources:["garmin","strava"],duration_source:"garmin_timer",avg_hr_source:"garmin"}];
+ const query={select(...a){seen.push(["select",...a]);return this;},eq(...a){seen.push(["eq",...a]);return this;},gte(){return this;},lte(){return this;},order(){return this;},range(){return Promise.resolve({data:rows,error:null});}};
+ const c={from(name){assert.equal(name,"trainingiq_combined_workouts");return query;}};
+ const r=await readTool(c,"synthetic-owner","list_combined_workouts",{from:"2026-01-01",to:"2026-01-31"});
+ assert.deepEqual(JSON.parse(r.content[0].text).rows,rows);
+ assert.ok(seen.some(a=>a[0]==="eq"&&a[1]==="user_id"&&a[2]==="synthetic-owner"));
+ assert.ok(!seen.some(a=>a[0]==="select"&&a[1].includes("raw_payload")));
+ assert.deepEqual(parseDocumentId("combined:garmin:123"),{kind:"combined",value:"garmin:123"});
+});
+test("combined document checks ownership before fetching source records",async()=>{
+ const c={from(name){assert.equal(name,"trainingiq_combined_workouts");return {select(){return this;},eq(){return this;},maybeSingle(){return Promise.resolve({data:null,error:null});}};}};
+ await assert.rejects(()=>readTool(c,"synthetic-owner","fetch",{id:"combined:other-owner"}),/not_found/);
+});
