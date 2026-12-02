@@ -1,0 +1,56 @@
+{
+  "version": 2,
+  "rewrites": [
+    {
+      "source": "/mcp",
+      "destination": "https://izbhhunefxtygkswwsjl.supabase.co/functions/v1/trainingiq-mcp/mcp"
+    },
+    {
+      "source": "/authorize",
+      "destination": "https://izbhhunefxtygkswwsjl.supabase.co/functions/v1/trainingiq-mcp/authorize"
+    },
+    {
+      "source": "/register",
+      "destination": "https://izbhhunefxtygkswwsjl.supabase.co/functions/v1/trainingiq-mcp/register"
+    },
+    {
+      "source": "/token",
+      "destination": "https://izbhhunefxtygkswwsjl.supabase.co/functions/v1/trainingiq-mcp/token"
+    },
+    {
+      "source": "/revoke",
+      "destination": "https://izbhhunefxtygkswwsjl.supabase.co/functions/v1/trainingiq-mcp/revoke"
+    },
+    {
+      "source": "/.well-known/oauth-authorization-server",
+      "destination": "https://izbhhunefxtygkswwsjl.supabase.co/functions/v1/trainingiq-mcp/.well-known/oauth-authorization-server"
+    },
+    {
+      "source": "/.well-known/oauth-protected-resource",
+      "destination": "https://izbhhunefxtygkswwsjl.supabase.co/functions/v1/trainingiq-mcp/.well-known/oauth-protected-resource"
+    },
+    {
+      "source": "/.well-known/oauth-protected-resource/mcp",
+      "destination": "https://izbhhunefxtygkswwsjl.supabase.co/functions/v1/trainingiq-mcp/.well-known/oauth-protected-resource/mcp"
+    }
+  ],
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-store"
+        },
+        {
+          "key": "Referrer-Policy",
+          "value": "no-referrer"
+        },
+        {
+          "key": "X-Content-Type-Options",
+          "value": "nosniff"
+        }
+      ]
+    }
+  ]
+}
