@@ -18,5 +18,5 @@ export function decodeFitArchive(bytes:Uint8Array,maxSize:number){
  if(!decoder.isFIT()||!decoder.checkIntegrity())throw Error("invalid_fit");
  const {messages,errors}=decoder.read({mergeHeartRates:false,includeUnknownData:false});
  if(errors.length)throw Error("invalid_fit");
- return messages.lapMesgs??[];
+ return {laps:messages.lapMesgs??[],records:messages.recordMesgs??[],events:messages.eventMesgs??[]};
 }
