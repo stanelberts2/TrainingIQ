@@ -30,7 +30,7 @@ class Query{
    let data=rows.filter(r=>this.filters.every(f=>f(r)));
    if(this.op==="insert"){data=this.payload.map(v=>({id:"mock-"+next++,created_at:"2026-11-30T12:00:00Z",...v}));rows.push(...data);}
    if(this.op==="upsert"){
-    let row=rows.find(r=>r.workout_id===this.payload.workout_id&&r.user_id===this.payload.user_id);
+    let row=rows.find(r=>r.user_id===this.payload.user_id&&(this.payload.id?r.id===this.payload.id:this.payload.workout_id?r.workout_id===this.payload.workout_id:true));
     if(row)Object.assign(row,this.payload);else{row={...this.payload};rows.push(row);}
     data=[row];
    }
@@ -70,7 +70,21 @@ try{
  await page.waitForFunction(()=>document.querySelector("#v2DashboardRecovery").textContent.includes("61 ms"));
  await nav("recovery");await page.locator("#v2Metric").waitFor();await page.locator("#v2Metric").selectOption("sleep_score");await page.locator("#v2RecoveryPeriod").selectOption("7");await page.locator("#v2RecoveryDay").selectOption("2026-11-21");assert.match(await page.locator(".v2-day-grid").textContent(),/7u 59m/);
  await nav("running");await page.locator("#v2RunningContent .v2-kpi").first().waitFor();await page.locator("[data-v2-analysis=z2]").click();await page.locator("#analysis.is-visible").waitFor();
- await nav("hyrox");await page.locator("#v2HyroxContent .v2-kpi").first().waitFor();await nav("strength");await page.getByText("Krachtoefeningen",{exact:true}).waitFor();await nav("trainingLoad");await page.locator("#v2LoadContent .v2-bars").waitFor();
+ await nav("hyrox");await page.locator("#v2HyroxContent .v2-kpi").first().waitFor();await nav("strength");await page.getByText("Krachtoefeningen",{exact:true}).waitFor();
+ const strength=page.locator("#strengthLiveLog");
+ await strength.getByRole("button",{name:"Start training",exact:true}).click();
+ await strength.getByPlaceholder("Oefening toevoegen").fill("Squat");
+ await strength.getByRole("button",{name:"Oefening toevoegen",exact:true}).click();
+ await strength.getByRole("spinbutton",{name:"kg",exact:true}).fill("100");
+ await strength.getByRole("spinbutton",{name:"Reps",exact:true}).fill("5");
+ await strength.getByRole("button",{name:"Set afronden",exact:true}).click();
+ assert.match(await strength.textContent(),/1\/1 sets · 500 kg volume/);
+ await strength.getByRole("button",{name:"☆ Favoriet",exact:true}).click();
+ await strength.getByRole("button",{name:"★ Favoriet verwijderen",exact:true}).waitFor();
+ await strength.getByRole("button",{name:"Training afronden",exact:true}).click();
+ await strength.getByText("Training opgeslagen in cloud",{exact:true}).waitFor();
+ assert.match(await strength.textContent(),/500 kg volume/);
+ await nav("trainingLoad");await page.locator("#v2LoadContent .v2-bars").waitFor();
  await nav("knowledge");await page.locator("#v1EntryForm").waitFor();await page.locator("[data-v1-tab=knowledge].is-active").waitFor();
  await nav("workouts");
  await page.locator('#workoutList [data-workout-id="fixture-run"]').waitFor();

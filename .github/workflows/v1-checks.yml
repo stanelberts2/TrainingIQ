@@ -27,7 +27,7 @@ jobs:
           node-version: '22'
           cache: npm
       - run: npm ci
-      - run: node --check app.js && node --check data/v1Workspace.js
+      - run: node --check app.js && node --check data/v1Workspace.js && node --check data/strengthLiveLog.js
       - run: npm test
       - run: npm run build
         if: always()
@@ -42,6 +42,7 @@ jobs:
           psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f tests/garmin-db-prepare.sql
           psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/garmin_personal_owner.sql
           psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f tests/garmin-db-ownership.sql
+          psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f tests/strength-db-ownership.sql
       - name: Install browser smoke-test runner
         run: |
           npm install --no-save --package-lock=false playwright@1.55.1
