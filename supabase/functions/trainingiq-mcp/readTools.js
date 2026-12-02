@@ -101,7 +101,8 @@ export async function readTool(c,owner,name,args){
     const sanitize=arr=>Array.isArray(arr)?arr.slice(0,1000).map(l=>Object.fromEntries(["intervalIndex","name","startOffsetSeconds","durationSeconds","distanceMeters","avgHr","maxHr","avgPace","exerciseType","lapRole","effortGoal"].filter(k=>["string","number"].includes(typeof l?.[k])).map(k=>[k,l[k]]))):[];
     if(icu)intervalDetails={load:w.intervals_load,lapSource:typeof icu.lapSource==="string"?icu.lapSource.slice(0,100):null,laps:sanitize(icu.laps),manualLaps:sanitize(icu.manualLaps),automaticLaps:sanitize(icu.automaticLaps)};
    }
-   title=w.date+" · "+w.title;record={combined:w,garmin_fit:garminFit,source_records:sourceDetails,intervals_icu:intervalDetails,notes:"Keep lap sets separate; never append or average distinct lap definitions. Prefer original Garmin FIT timing for device laps, and Intervals.icu for separately identified work structure."};
+   const normalized=await data(c.from("trainingiq_combined_laps").select("source_series,source_record_id,lap_index,start_offset_seconds,duration_seconds,elapsed_seconds,distance_meters,avg_hr,max_hr,avg_speed_mps,label,exercise_type,lap_role,effort_goal,original_pace").eq("user_id",owner).eq("combined_id",value).order("source_series").order("source_record_id").order("lap_index").limit(1000));
+   title=w.date+" · "+w.title;record={combined:w,normalized_lap_series:normalized,normalized_laps_may_be_truncated:normalized.length===1000,garmin_fit:garminFit,source_records:sourceDetails,intervals_icu:intervalDetails,notes:"Keep lap sets separate; never append or average distinct lap definitions. Prefer original Garmin FIT timing for device laps, and Intervals.icu for separately identified work structure."};
   }else if(kind==="workout"){
    const w=await data(qW().eq("id",value).maybeSingle());if(!w)throw Error("not_found");
    // Parent ownership is verified before accessing children.
