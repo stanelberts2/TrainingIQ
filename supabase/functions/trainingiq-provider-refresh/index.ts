@@ -19,6 +19,29 @@ Deno.serve(async(req:Request)=>{
  const c=createClient(Deno.env.get("SUPABASE_URL")!,Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,{auth:{persistSession:false,autoRefreshToken:false}});
  const claim=await c.rpc("claim_trainingiq_provider_refresh",{p_job_id:body.job_id,p_ticket:body.ticket});
  const owner=claim.data?.[0]?.user_id;if(claim.error||!owner)return reply({error:"unauthorized"},401);
+ const purpose=await c.from("trainingiq_provider_refresh_jobs").select("kind").eq("id",body.job_id).eq("user_id",owner).single();
+ if(purpose.error)return reply({error:"job_lookup_failed"},500);
+ if(purpose.data.kind==="webhook_check"){
+  let status="failed",subscription_count=null;
+  try{
+   const clientId=Deno.env.get("STRAVA_CLIENT_ID"),clientSecret=Deno.env.get("STRAVA_CLIENT_SECRET");
+   if(!clientId||!clientSecret)status="not_configured";
+   else{
+    // Strava's documented subscription GET uses application credentials in its query.
+    // Never log the URL, provider response or application credentials.
+    const url="https://www.strava.com/api/v3/push_subscriptions?"+new URLSearchParams({client_id:clientId,client_secret:clientSecret});
+    const response=await fetch(url,{headers:{Accept:"application/json"},redirect:"error",signal:AbortSignal.timeout(10000)});
+    if(!response.ok)throw Error("subscription_request_failed");
+    const rows=await response.json();if(!Array.isArray(rows)||rows.length>10)throw Error("unexpected_subscription_response");
+    subscription_count=rows.length;
+    const expected=Deno.env.get("SUPABASE_URL")!.replace(/\/$/,"")+"/functions/v1/strava-webhook";
+    status=rows.length===0?"missing":rows.some(r=>r.callback_url===expected)?"configured":"other_callback";
+   }
+  }catch{status="failed";}
+  const saved=await c.from("trainingiq_strava_webhook_audit").upsert({user_id:owner,status,subscription_count,checked_at:new Date().toISOString()},{onConflict:"user_id"});
+  const done=await c.from("trainingiq_provider_refresh_jobs").update({status:saved.error||status==="failed"?"failed":"complete",finished_at:new Date().toISOString(),result:{webhook_status:status,subscription_count}}).eq("id",body.job_id).eq("status","running");
+  return done.error||saved.error?reply({error:"status_write_failed"},500):reply({status});
+ }
  const result:Record<string,unknown>={};let successful=0;
  for(const provider of ["strava","intervals_icu"]){
   const checked_at=new Date().toISOString();let status="failed",records=0,appended=0;
