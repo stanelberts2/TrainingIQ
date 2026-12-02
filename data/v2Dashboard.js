@@ -28,6 +28,26 @@ function table(rows,fields,empty="Geen gegevens beschikbaar."){
 export function createV2({getUser,go,analysis,openWorkout}){
  let owner=null,token=0,garmin=[],workouts=[],gs="idle",ws="idle",period=30,metric="hrv_ms",sportPeriod=28,selected="";
  const el=id=>document.getElementById(id);
+ let syncState="",syncGeneration=0,syncBusy=false,lastAttempt=0;
+ const syncLabels={queued:"Garmin synchroniseren…",running:"Garmin synchroniseren…",complete:"Garmin-synchronisatie geslaagd.",partial:"Garmin deels bijgewerkt.",failed:"Garmin-update mislukt. Bestaande gegevens blijven beschikbaar.",not_connected:"",not_started:"",unavailable:"Garmin-update niet beschikbaar.",pending:"Garmin-update loopt mogelijk nog."};
+ async function syncOnOpen(){
+  if(!owner||syncBusy||document.visibilityState==="hidden"||Date.now()-lastAttempt<15*60*1000)return;
+  const who=owner,id=++syncGeneration;syncBusy=true;lastAttempt=Date.now();
+  const safe=()=>owner===who&&getUser()?.id===who&&id===syncGeneration;
+  try{
+   const {getSupabaseClient}=await import("../lib/supabase.js");const c=getSupabaseClient();if(!c||!safe())return;
+   const call=async(start)=>{const r=await c.rpc("garmin_app_sync",{p_start:start});if(r.error)throw r.error;return r.data;};
+   let status=await call(true);if(!safe())return;syncState=status;recovery();
+   for(let i=0;i<30&&["queued","running"].includes(status);i++){
+    await new Promise(resolve=>setTimeout(resolve,5000));if(!safe())return;
+    status=await call(false);if(!safe())return;syncState=status;recovery();
+   }
+   if(["queued","running"].includes(status)){syncState="pending";recovery();}
+   else if(["complete","partial"].includes(status))refresh();
+  }catch{if(safe()){syncState="unavailable";recovery();}}
+  finally{if(id===syncGeneration)syncBusy=false;}
+ }
+ const syncNote=()=>syncLabels[syncState]?'<p class="v2-subtle" role="status">'+esc(syncLabels[syncState])+'</p>':"";
  function refresh(){
   if(!owner)return;const who=owner,id=++token;gs=ws="loading";garmin=[];workouts=[];paint();
   (async()=>{
@@ -39,13 +59,13 @@ export function createV2({getUser,go,analysis,openWorkout}){
    }catch{if(id===token&&owner===who){gs=ws="error";paint();}}
   })();
  }
- function resetForUser(uid){if(owner===uid)return;owner=uid;token++;garmin=[];workouts=[];selected="";gs=ws="idle";paint();if(uid)refresh();}
+ function resetForUser(uid){if(owner===uid)return;owner=uid;token++;syncGeneration++;syncBusy=false;lastAttempt=0;syncState="";garmin=[];workouts=[];selected="";gs=ws="idle";paint();if(uid){refresh();syncOnOpen();}}
  const msg=s=>s==="loading"?"Gegevens ophalen…":s==="error"?"Gegevens niet beschikbaar. Probeer opnieuw.":s==="ready"?"Geen gegevens in deze periode.":"Log in om je gegevens te bekijken.";
  function recovery(){
   const target=el("v2RecoveryContent"),dash=el("v2DashboardRecovery");if(!target||!dash)return;const latest=garmin[0],today=amsterdamDay();
-  if(!owner||!latest){target.innerHTML=dash.innerHTML='<p class="v2-empty" role="status">'+esc(msg(gs))+'</p>';return;}
+  if(!owner||!latest){target.innerHTML=dash.innerHTML='<p class="v2-empty" role="status">'+esc(msg(gs))+'</p>'+syncNote();return;}
   const end=latest.calendar_date,start=shiftDay(end,-period+1),range=between(garmin,start,end),stamp=latest.last_synced_at?new Date(latest.last_synced_at).toLocaleString("nl-NL",{timeZone:"Europe/Amsterdam"}):"onbekend";
-  const fresh='<p class="v2-subtle">Garmin · laatst beschikbare datum '+esc(date(end))+' · opgehaald '+esc(stamp)+(end<today?' · geen meting voor vandaag':'')+'. Dagwaarden kunnen nog veranderen.</p>';
+  const fresh='<p class="v2-subtle">Garmin · laatst beschikbare datum '+esc(date(end))+' · opgehaald '+esc(stamp)+(end<today?' · geen meting voor vandaag':'')+'. Dagwaarden kunnen nog veranderen.</p>'+syncNote();
   dash.innerHTML=grid(metrics.slice(0,4).map(([k,n,u])=>card(n,val(k,latest[k],u),date(end))).join(""))+fresh;
   const chosen=metrics.find(m=>m[0]===metric)||metrics[0],day=garmin.find(r=>r.calendar_date===selected)||latest;
   const dayRows=[["Nachtelijke HRV",val("hrv_ms",day.hrv_ms,"ms")],["HRV-status",day.hrv_status||"—"],["Slaapduur",duration(day.sleep_minutes)],["Slaapscore",fmt(day.sleep_score)],["Diepe slaap",duration(day.deep_sleep_minutes)],["REM-slaap",duration(day.rem_sleep_minutes)],["Rusthartslag",val("resting_hr_bpm",day.resting_hr_bpm,"bpm")],["Body Battery maximum",fmt(day.body_battery_max)],["Body Battery laatste meting",fmt(day.body_battery_latest)],["Body Battery opgeladen",fmt(day.body_battery_charged)],["Body Battery verbruikt",fmt(day.body_battery_drained)],["Gemiddelde stress",fmt(day.stress_avg)]];
@@ -64,6 +84,8 @@ export function createV2({getUser,go,analysis,openWorkout}){
  }
  function paint(){recovery();sportPage("running","v2RunningContent");sportPage("hyrox","v2HyroxContent");sportPage("strength","v2StrengthContent");sportPage("all","v2LoadContent");}
  function bind(){
+  document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")syncOnOpen();});
+  window.addEventListener("pageshow",()=>syncOnOpen());
   document.addEventListener("click",e=>{const b=e.target.closest("[data-v2-refresh],[data-v2-analysis],[data-v2-go],[data-v2-open]");if(!b)return;if(b.hasAttribute("data-v2-refresh"))refresh();else if(b.dataset.v2Analysis)analysis(b.dataset.v2Analysis);else if(b.dataset.v2Go)go(b.dataset.v2Go);else if(b.dataset.v2Open)openWorkout(b.dataset.v2Open);});
   document.addEventListener("change",e=>{if(e.target.id==="v2RecoveryPeriod"){period=Number(e.target.value);recovery();}else if(e.target.id==="v2Metric"){metric=e.target.value;recovery();}else if(e.target.id==="v2RecoveryDay"){selected=e.target.value;recovery();}else if(e.target.hasAttribute("data-v2-sport-period")){sportPeriod=Number(e.target.value);paint();}});
  }
