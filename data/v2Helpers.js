@@ -1,8 +1,23 @@
 export function amsterdamDay(now=new Date()){return new Intl.DateTimeFormat("sv-SE",{timeZone:"Europe/Amsterdam",year:"numeric",month:"2-digit",day:"2-digit"}).format(now);}
 export function shiftDay(day,offset){return new Date(Date.parse(day+"T12:00:00Z")+offset*86400000).toISOString().slice(0,10);}
-export function num(v){return v===null||v===undefined||v===""||typeof v==="boolean"||!Number.isFinite(Number(v))?null:Number(v);}
+export function num(v){if(typeof v!=="number"&&(typeof v!=="string"||!v.trim()))return null;const n=Number(v);return Number.isFinite(n)?n:null;}
 export function mean(values){const a=values.map(num).filter(v=>v!==null);return a.length?a.reduce((s,v)=>s+v,0)/a.length:null;}
 export function between(rows,start,end,key="calendar_date"){return rows.filter(r=>typeof r[key]==="string"&&r[key]>=start&&r[key]<=end);}
+// Anchor to the newest evidence, not the newest qualifying result. Clamp
+// month ends so a period ending on the 31st does not silently skip days.
+export function recentCalendarMonths(rows,months){
+ if(!Number.isInteger(months)||months<1)return [];
+ const valid=rows.filter(r=>typeof r.date==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(r.date)&&Number.isFinite(Date.parse(r.date)));
+ const end=valid.reduce((last,r)=>r.date>last?r.date:last,"");
+ if(!end)return [];
+ const cutoff=new Date(end+"T12:00:00Z");
+ const day=cutoff.getUTCDate();cutoff.setUTCDate(1);cutoff.setUTCMonth(cutoff.getUTCMonth()-months);
+ const lastDate=new Date(Date.UTC(cutoff.getUTCFullYear(),cutoff.getUTCMonth()+1,0)).getUTCDate();
+ cutoff.setUTCDate(Math.min(day,lastDate));
+ const start=cutoff.toISOString().slice(0,10);
+ return valid.filter(r=>r.date>start&&r.date<=end);
+}
+
 export function dailySeries(rows,key,start,end){const map=new Map(rows.map(r=>[r.calendar_date,num(r[key])]));const a=[];for(let d=start;d<=end&&a.length<366;d=shiftDay(d,1))a.push({date:d,value:map.get(d)??null});return a;}
 export function summary(rows){const d=rows.map(r=>num(r.duration_min)).filter(v=>v!==null&&v>=0),k=rows.map(r=>num(r.distance_km)).filter(v=>v!==null&&v>0);return {count:rows.length,minutes:d.length?d.reduce((a,b)=>a+b,0):null,km:k.length?k.reduce((a,b)=>a+b,0):null,durationCount:d.length,distanceCount:k.length};}
 export function volumeBins(rows,start,end){const a=[];for(let d=start;d<=end&&a.length<54;d=shiftDay(d,7)){const r=between(rows,d,shiftDay(d,6)<end?shiftDay(d,6):end,"date");a.push({date:d,...summary(r)});}return a;}
@@ -48,9 +63,15 @@ export function classifyV2Workout(row){
   return {sport:"hyrox",label:compromised?"Compromised running":sim?"HYROX-simulatie":race?"HYROX-wedstrijd":"HYROX-training"};
  }
  if(sport==="running"){
-  if(/\b(?:threshold|treshold|drempel|over\s*unders?)\b/.test(text))return {sport,label:"Threshold"};
-  if(/\b(?:vo2\s*max|vo2|v02\s*max|v02)\b/.test(text))return {sport,label:"VO2max"};
-  if(/\b(?:race\s*pace|rp)\b/.test(text))return {sport,label:"Race pace"};
+  const qualityLabel=s=>{
+   if(/\b(?:race\s*pace|wedstrijdtempo|rp)\b/.test(s))return "Race pace";
+   if(/\b(?:threshold|treshold|drempel|over\s*unders?)\b/.test(s))return "Threshold";
+   if(/\b(?:vo[2₂]\s*max|vo[2₂]|v02\s*max|v02)\b/.test(s))return "VO2max";
+   return null;
+  };
+  // Explicit session titles outrank old or provider-inferred subtype tags.
+  const quality=qualityLabel(title.replace(/[_-]/g," "))??qualityLabel(type.replace(/[_-]/g," "));
+  if(quality)return {sport,label:quality};
   if(/\b(?:intervals?|intervallen)\b/.test(text))return {sport,label:"Interval · intensiteit controleren"};
   if(/\b(?:z2|zone\s*2|easy\s+run|long\s*run)\b/.test(text)){
    const hr=num(row.avg_hr??row.avgHr);

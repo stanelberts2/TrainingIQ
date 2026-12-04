@@ -6,6 +6,7 @@ let user={id:owner,email:"fixture@example.invalid"}, next=1;
 const tables={
  workouts:[{id:"fixture-run",user_id:owner,source:"strava",external_id:"123",date:"2026-11-30",sport:"running",title:"Easy run fixture",workout_type:"z2",duration_min:40,distance_km:7,avg_hr:145,max_hr:149,notes:"Strava description",raw_payload:{},workout_laps:[],workout_segments:[]}],
  garmin_recovery_overview:[{user_id:owner,calendar_date:"2026-11-22",last_synced_at:"2026-11-22T08:00:00Z",hrv_ms:61,hrv_weekly_ms:63,sleep_minutes:419,sleep_score:76,resting_hr_bpm:51,body_battery_max:92,body_battery_latest:55,stress_avg:22},{user_id:owner,calendar_date:"2026-11-21",hrv_ms:62,sleep_minutes:479,sleep_score:80,resting_hr_bpm:52}],
+ trainingiq_combined_workouts:[{id:"synthetic-load",user_id:owner,date:new Intl.DateTimeFormat("sv-SE",{timeZone:"Europe/Amsterdam"}).format(new Date()),sport:"running",title:"Synthetic load workout",sources:["intervals_icu"],duration_min:40,distance_km:7,avg_hr:145,intervals_load:30}],
  workout_logbook_entries:[],planned_sessions:[],training_goals:[],personal_records:[],knowledge_entries:[],data_sources:[]
 };
 class Query{
@@ -46,7 +47,7 @@ export function createClient(){
  return {from:table=>new Query(table),rpc:async(name,args)=>{if(name!=="strength_finish_active_draft")return {data:"complete",error:null};const draft=(tables.strength_active_drafts||[]).find(r=>r.user_id===owner&&r.revision===args.p_expected_revision);if(!draft||draft.draft?.id!==args.p_session_id)return {data:null,error:{message:"revision changed"}};const finished_at=new Date().toISOString();const row={...draft.draft,user_id:owner,finished_at};(tables.strength_live_sessions||(tables.strength_live_sessions=[])).push(row);draft.draft=null;draft.revision="finished-revision";return {data:{id:row.id,finished_at,revision:draft.revision,draft:null},error:null};},auth:{getUser:async()=>({data:{user},error:null}),getSession:async()=>({data:{session:null},error:null}),signOut:async()=>{user=null;return {error:null};}},functions:{invoke:async(name)=>({data:name==="garmin-connection-check"?{status:"connected",range:{startDate:"2026-11-24",endDate:"2026-11-30"},sources:[{name:"hrv",state:"data",count:7},{name:"sleep",state:"empty",count:0}]}:{},error:null})}};
 }
 `;
-const browser=await chromium.launch({headless:true});
+const browser=await chromium.launch({headless:true,executablePath:process.env.TRAINIQ_CHROMIUM_PATH||undefined});
 const context=await browser.newContext({viewport:{width:1280,height:900},serviceWorkers:"block",acceptDownloads:true});
 const page=await context.newPage();
 const errors=[];
@@ -84,7 +85,7 @@ try{
  await strength.getByRole("button",{name:"Training afronden",exact:true}).click();
  await strength.getByText("Training opgeslagen in cloud",{exact:true}).waitFor();
  assert.match(await strength.textContent(),/500 kg volume/);
- await nav("trainingLoad");await page.locator("#v2LoadContent .v2-bars").waitFor();
+ await nav("trainingLoad");await page.locator("#v2LoadContent .v2-bars").waitFor();await page.getByText("Gemeten trainingsbelasting",{exact:true}).waitFor();await page.getByText("Duurdekking",{exact:true}).waitFor();
  await nav("knowledge");await page.locator("#v1EntryForm").waitFor();await page.locator("[data-v1-tab=knowledge].is-active").waitFor();
  await nav("workouts");
  await page.locator('#workoutList [data-workout-id="fixture-run"]').waitFor();
