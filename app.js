@@ -5,6 +5,7 @@ import {localSyncDay,dailySyncKey,dailySyncDue} from "./data/dailySyncPolicy.js"
 import { filterLogbook, localDateKey } from "./data/v1Helpers.js";
 import { createV1Workspace } from "./data/v1Workspace.js";
 import { createV2 } from "./data/v2Dashboard.js";
+import { recentCalendarMonths } from "./data/v2Helpers.js";
 import { numberOrZero, sportLabels } from "./data/workoutModel.js";
 import {
   classifyWorkout,
@@ -758,9 +759,9 @@ function renderDashboardLoadSummary(workouts) {
 
   els.dashboardLoad.innerHTML = `
     <div class="dashboard-load-grid">
-      <div><span>Fitness</span><strong>${Math.round(summary.ctl)}</strong><small>42d</small></div>
-      <div><span>Fatigue</span><strong>${Math.round(summary.atl)}</strong><small>7d</small></div>
-      <div><span>Vorm</span><strong>${formatSignedNumber(summary.tsb)}</strong><small>CTL - ATL</small></div>
+      <div><span>Geschatte load</span><strong>${Math.round(summary.ctl)}</strong><small>42d</small></div>
+      <div><span>Geschatte load</span><strong>${Math.round(summary.atl)}</strong><small>7d</small></div>
+      <div><span>Verschil</span><strong>${formatSignedNumber(summary.tsb)}</strong><small>42d minus 7d</small></div>
     </div>
     ${renderDashboardLoadChart(summary.points)}
   `;
@@ -779,7 +780,7 @@ function renderDashboardLoadChart(points) {
   const latest = recent[recent.length - 1];
 
   return `
-    <svg class="dashboard-load-chart" viewBox="0 0 ${width} ${height}" role="img" aria-label="Fitness fatigue vorm grafiek">
+    <svg class="dashboard-load-chart" viewBox="0 0 ${width} ${height}" role="img" aria-label="Geschatte trainingsbelasting over 7 en 42 dagen">
       <path class="dashboard-load-area" d="${pathFor("ctl")} L${width - pad},${height - pad} L${pad},${height - pad} Z"></path>
       <path class="dashboard-load-fitness" d="${pathFor("ctl")}"></path>
       <path class="dashboard-load-fatigue" d="${pathFor("atl")}"></path>
@@ -1124,17 +1125,17 @@ function renderLoadAnalysis() {
   }
 
   els.loadAnalysis.innerHTML = `
-    <section class="z2-quality-panel ${summary.tsb >= 5 ? "is-good" : summary.tsb <= -15 ? "is-warning" : ""}">
+    <section class="z2-quality-panel">
       <div>
-        <span>TrainIQ load score</span>
-        <strong>${loadStatusTitle(summary)}</strong>
-        <small>Gebaseerd op duur x intensiteitsfactor. CTL/ATL/TSB zijn signalen, geen diagnose.</small>
+        <span>Geschatte trainingsbelasting</span>
+        <strong>Duur en geschatte intensiteit</strong>
+        <small>Dit is geen meting van fitness, vermoeidheid of wedstrijdvorm. Gemeten Intervals.icu-load staat apart bij Training Load.</small>
       </div>
       <div class="z2-quality-grid">
-        <div><span>Fitness CTL</span><strong>${Math.round(summary.ctl)}</strong><small>42d EWMA</small></div>
-        <div><span>Fatigue ATL</span><strong>${Math.round(summary.atl)}</strong><small>7d EWMA</small></div>
-        <div><span>Vorm TSB</span><strong>${formatSignedNumber(summary.tsb)}</strong><small>CTL - ATL</small></div>
-        <div><span>7d load</span><strong>${Math.round(summary.load7d)}</strong><small>28d ${Math.round(summary.load28d)}</small></div>
+        <div><span>Geschatte CTL</span><strong>${Math.round(summary.ctl)}</strong><small>42d EWMA</small></div>
+        <div><span>Geschatte ATL</span><strong>${Math.round(summary.atl)}</strong><small>7d EWMA</small></div>
+        <div><span>Verschil (TSB)</span><strong>${formatSignedNumber(summary.tsb)}</strong><small>CTL - ATL</small></div>
+        <div><span>7d schatting</span><strong>${Math.round(summary.load7d)}</strong><small>28d ${Math.round(summary.load28d)}</small></div>
       </div>
     </section>
     <article class="z2-erg-analysis-panel">
@@ -1975,7 +1976,8 @@ function trainingLoadSummary(workouts) {
   const sorted = workouts
     .filter((workout) => numberOrZero(workout.durationMin))
     .sort((a, b) => new Date(a.date) - new Date(b.date));
-  const latestDate = latestWorkoutDate(sorted) || new Date();
+  const latestDate = latestWorkoutDate(sorted);
+  if (!latestDate) return { latest: null, points: [], ctl: 0, atl: 0, tsb: 0, load7d: 0, load28d: 0, ramp7d: 0, recent: [] };
   const startDate = new Date(latestDate);
   startDate.setDate(startDate.getDate() - 119);
   const dailyLoad = new Map();
@@ -2024,13 +2026,6 @@ function trainingLoadSummary(workouts) {
     ramp7d: latest && weekAgo ? latest.ctl - weekAgo.ctl : 0,
     recent,
   };
-}
-
-function loadStatusTitle(summary) {
-  if (summary.tsb <= -20) return "Veel vermoeidheid";
-  if (summary.tsb <= -8) return "Trainingsblok actief";
-  if (summary.tsb >= 8) return "Fris / taper";
-  return "In balans";
 }
 
 function vo2SessionMetrics(workout) {
@@ -3507,15 +3502,14 @@ function renderZ2ErgComparisonPanel(groupKey, workouts) {
 
   const componentType = z2ComponentTypeForGroup(groupKey);
   const allLaps = collectZ2ComponentLaps(workouts, componentType);
-  const usableLaps = allLaps.filter(isUsableZ2ComponentLap);
   if (!allLaps.length) return "";
 
-  const periodLaps = filterLapsByRecentMonths(usableLaps, state.z2PeriodMonths);
-  const analysisLaps = periodLaps.length ? periodLaps : usableLaps;
+  const periodLaps = recentCalendarMonths(allLaps, state.z2PeriodMonths);
+  const analysisLaps = periodLaps.filter(isUsableZ2ComponentLap);
   const shownLaps = analysisLaps.slice(0, 14);
   const bucketStats = z2LapBucketStats(analysisLaps, componentType);
-  const completeness = z2LapCompleteness(allLaps, componentType);
-  const bestLap = bestZ2ComponentLap(usableLaps, componentType);
+  const completeness = z2LapCompleteness(periodLaps, componentType);
+  const bestLap = bestZ2ComponentLap(analysisLaps, componentType);
   const recentAvg = z2LapAverages(shownLaps, componentType);
 
   return `
@@ -3525,7 +3519,7 @@ function renderZ2ErgComparisonPanel(groupKey, workouts) {
           <span>Lap-vergelijking</span>
           <strong>${intervalExerciseTypeLabels[componentType]} per blokduur</strong>
         </div>
-        <small>${analysisLaps.length} bruikbare lap(s) · ${state.z2PeriodMonths} maanden filter</small>
+        <small>${analysisLaps.length} bruikbare lap(s) · ${state.z2PeriodMonths} maanden tot ${formatDate(allLaps[0].date)}</small>
       </div>
       <div class="z2-erg-kpi-grid">
         <div>
@@ -3555,7 +3549,7 @@ function renderZ2ErgComparisonPanel(groupKey, workouts) {
           `).join("")}
         </div>
       ` : ""}
-      ${usableLaps.length ? `<div class="z2-erg-lap-table">
+      ${analysisLaps.length ? `<div class="z2-erg-lap-table">
         <div class="z2-erg-lap-row z2-erg-lap-head">
           <span>Datum / workout</span>
           <span>Blok</span>
@@ -3564,8 +3558,8 @@ function renderZ2ErgComparisonPanel(groupKey, workouts) {
           <span>HR</span>
           <span>Vergelijking</span>
         </div>
-        ${shownLaps.map((lap) => renderZ2ErgLapRow(lap, usableLaps, componentType)).join("")}
-      </div>` : `<p class="empty-state">Er zijn wel laps voor dit onderdeel, maar nog geen laps die voldoen aan de analyse-regels.</p>`}
+        ${shownLaps.map((lap) => renderZ2ErgLapRow(lap, analysisLaps, componentType)).join("")}
+      </div>` : `<p class="empty-state">Geen bruikbare laps voor dit onderdeel binnen de gekozen periode.</p>`}
     </article>
   `;
 }
@@ -3658,19 +3652,6 @@ function z2ComponentLapQuality(lap, componentType) {
     label: reasons.length ? reasons.join(", ") : "bruikbaar",
     reasons,
   };
-}
-
-function filterLapsByRecentMonths(laps, months) {
-  const latest = laps.map((lap) => new Date(lap.date).getTime()).filter(Number.isFinite).sort((a, b) => b - a)[0];
-  if (!latest) return laps;
-  const end = new Date(latest);
-  end.setDate(end.getDate() + 1);
-  const start = new Date(end);
-  start.setMonth(start.getMonth() - months);
-  return laps.filter((lap) => {
-    const date = new Date(lap.date);
-    return date >= start && date < end;
-  });
 }
 
 function z2LapAverages(laps, componentType) {
