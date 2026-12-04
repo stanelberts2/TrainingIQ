@@ -1,4 +1,5 @@
 import { createStrengthLog } from "./data/strengthLiveLog.js";
+import { summarizeMeasuredErg } from "./data/ergMeasuredSummary.js";
 import { isRacePaceWorkout, isCompromisedWorkout } from "./data/workoutIntent.js";
 import { mountWorkoutStructureReview } from "./data/workoutStructureReview.js";
 import {localSyncDay,dailySyncKey,dailySyncDue} from "./data/dailySyncPolicy.js";
@@ -4829,7 +4830,6 @@ function matchingPreviousIntervals(interval, index, previousWithIntervals) {
 
 function renderSegmentAnalysis(selected, previous) {
   const segments = selected.segments || [];
-
   if (!segments.length) {
     els.segmentAnalysis.innerHTML = `<p class="empty-state">Deze workout heeft nog geen HYROX-onderdelen. Voeg stations toe zoals Run, SkiErg, Sled push of Wall balls om stationtijden en zwakke punten te zien.</p>`;
     return;
@@ -4874,12 +4874,7 @@ function renderSegmentAnalysis(selected, previous) {
       ${segments.map((segment) => {
         const previousMatches = previousByType.filter((item) => item.segmentType === segment.segmentType);
         const previousSeconds = average(previousMatches.map((item) => numberOrZero(item.durationSeconds)));
-        const distanceOrReps = [
-          segment.distanceMeters ? `${segment.distanceMeters} m` : "",
-          segment.sets ? `${segment.sets} sets` : "",
-          segment.reps ? `${segment.reps} reps` : "",
-          paceForSegment(segment) !== "-" ? paceForSegment(segment) : "",
-        ].filter(Boolean).join(" · ") || "-";
+        const distanceOrReps = formatSegmentDistanceAndPace(segment);
         const powerOrWeight = [
           segment.avgWatts ? `${segment.avgWatts} W` : "",
           segment.weightKg ? `${segment.weightKg} kg` : "",
@@ -4901,6 +4896,41 @@ function renderSegmentAnalysis(selected, previous) {
         `;
       }).join("")}
     </div>
+  `;
+}
+
+function formatSegmentDistanceAndPace(segment) {
+  const [erg] = summarizeMeasuredErg({ segments: [segment] });
+  const statedDistance = numberOrZero(segment.distanceMeters);
+  const distance = erg
+    ? erg.distanceMeters ? `${erg.distanceMeters} m` : statedDistance ? `${statedDistance} m (niet geverifieerd)` : ""
+    : statedDistance ? `${statedDistance} m` : "";
+  const pace = erg ? formatPace500(erg.pace500Seconds) : paceForSegment(segment);
+  return [
+    distance,
+    segment.sets ? `${segment.sets} sets` : "",
+    segment.reps ? `${segment.reps} reps` : "",
+    pace !== "-" ? escapeHtml(pace) : "",
+  ].filter(Boolean).join(" · ") || "-";
+}
+
+function renderMeasuredErgSummary(summaries) {
+  if (!summaries.length) return "";
+  return `
+    <section class="workout-detail-section" data-measured-erg aria-label="Gemeten SkiErg- en RowErg-blokken">
+      <p class="panel-label">Gemeten ergblokken</p>
+      <div class="analysis-summary">
+        ${summaries.map((erg) => `
+          <article class="summary-card">
+            <strong>${segmentTypeLabels[erg.type]}</strong>
+            <span>Tijd: ${formatSeconds(erg.durationSeconds)} (${erg.timedBlocks}/${erg.blocks})</span>
+            <span>Gemeten afstand: ${erg.distanceMeters === null ? "onbekend" : `${Math.round(erg.distanceMeters)} m`} (${erg.distanceBlocks}/${erg.blocks})</span>
+            <span>Tempo: ${erg.pace500Seconds === null ? "geen gemeten tempo" : formatPace500(erg.pace500Seconds)} (${erg.paceBlocks}/${erg.blocks})</span>
+            <small>${erg.representation === "segments" ? "Geregistreerde stations" : "Gelabelde laps"} · tempo alleen bij gemeten meters en tijd in hetzelfde blok.</small>
+          </article>
+        `).join("")}
+      </div>
+    </section>
   `;
 }
 
@@ -4952,6 +4982,7 @@ function renderWorkoutDetail() {
     ${family === "strength" ? "" : renderWorkoutAnalysisModel(selected)}
     ${z2Group ? renderZ2SelectedWorkoutDetail(z2Group, z2Group.workouts, selected) : ""}
     ${renderWorkoutDetailReviewPanel(selected)}
+    ${renderMeasuredErgSummary(summarizeMeasuredErg({ segments: selected.segments, laps: selected.intervals }))}
     ${shouldShowWorkoutSegments(selected) ? renderWorkoutDetailSegments(selected) : ""}
     <section class="workout-detail-note">
       ${selected.notes ? `<strong>Bronnotitie</strong><p>${escapeHtml(selected.notes)}</p>` : ""}
@@ -6613,12 +6644,7 @@ function renderWorkoutDetailSegments(workout) {
           <span>Notitie</span>
         </div>
         ${segments.map((segment) => {
-          const distanceOrReps = [
-            segment.distanceMeters ? `${segment.distanceMeters} m` : "",
-            segment.sets ? `${segment.sets} sets` : "",
-            segment.reps ? `${segment.reps} reps` : "",
-            paceForSegment(segment) !== "-" ? paceForSegment(segment) : "",
-          ].filter(Boolean).join(" · ") || "-";
+          const distanceOrReps = formatSegmentDistanceAndPace(segment);
           const powerOrWeight = [
             segment.avgWatts ? `${segment.avgWatts} W` : "",
             segment.weightKg ? `${segment.weightKg} kg` : "",
