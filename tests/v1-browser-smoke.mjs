@@ -43,8 +43,9 @@ class Query{
   }catch(e){return Promise.reject(e).then(resolve,reject);}
  }
 }
+globalThis.simulateStrengthConcurrentEdit=()=>{tables.strength_live_sessions[0].title="Remote update";};
 export function createClient(){
- return {from:table=>new Query(table),rpc:async(name,args)=>{if(name!=="strength_finish_active_draft")return {data:"complete",error:null};const draft=(tables.strength_active_drafts||[]).find(r=>r.user_id===owner&&r.revision===args.p_expected_revision);if(!draft||draft.draft?.id!==args.p_session_id)return {data:null,error:{message:"revision changed"}};const finished_at=new Date().toISOString();const row={...draft.draft,user_id:owner,finished_at};(tables.strength_live_sessions||(tables.strength_live_sessions=[])).push(row);draft.draft=null;draft.revision="finished-revision";return {data:{id:row.id,finished_at,revision:draft.revision,draft:null},error:null};},auth:{getUser:async()=>({data:{user},error:null}),getSession:async()=>({data:{session:null},error:null}),signOut:async()=>{user=null;return {error:null};}},functions:{invoke:async(name)=>({data:name==="garmin-connection-check"?{status:"connected",range:{startDate:"2026-11-24",endDate:"2026-11-30"},sources:[{name:"hrv",state:"data",count:7},{name:"sleep",state:"empty",count:0}]}:{},error:null})}};
+ return {from:table=>new Query(table),rpc:async(name,args)=>{if(name==="strength_correct_completed_session"){const row=(tables.strength_live_sessions||[]).find(r=>r.id===args.p_session_id&&r.user_id===owner);if(!row||row.title!==args.p_expected_title||JSON.stringify(row.exercises)!==JSON.stringify(args.p_expected_exercises))return {data:null,error:{code:"40001"}};row.title=args.p_title;row.exercises=args.p_exercises;return {data:structuredClone(row),error:null};}if(name!=="strength_finish_active_draft")return {data:"complete",error:null};const draft=(tables.strength_active_drafts||[]).find(r=>r.user_id===owner&&r.revision===args.p_expected_revision);if(!draft||draft.draft?.id!==args.p_session_id)return {data:null,error:{message:"revision changed"}};const finished_at=new Date().toISOString();const row={...draft.draft,user_id:owner,finished_at};(tables.strength_live_sessions||(tables.strength_live_sessions=[])).push(row);draft.draft=null;draft.revision="finished-revision";return {data:{id:row.id,finished_at,revision:draft.revision,draft:null},error:null};},auth:{getUser:async()=>({data:{user},error:null}),getSession:async()=>({data:{session:null},error:null}),signOut:async()=>{user=null;return {error:null};}},functions:{invoke:async(name)=>({data:name==="garmin-connection-check"?{status:"connected",range:{startDate:"2026-11-24",endDate:"2026-11-30"},sources:[{name:"hrv",state:"data",count:7},{name:"sleep",state:"empty",count:0}]}:{},error:null})}};
 }
 `;
 const browser=await chromium.launch({headless:true,executablePath:process.env.TRAINIQ_CHROMIUM_PATH||undefined});
@@ -85,6 +86,25 @@ try{
  await strength.getByRole("button",{name:"Training afronden",exact:true}).click();
  await strength.getByText("Training opgeslagen in cloud",{exact:true}).waitFor();
  assert.match(await strength.textContent(),/500 kg volume/);
+ await strength.locator("summary").filter({hasText:"Full body"}).click();
+ await strength.getByRole("button",{name:"Training corrigeren"}).click();
+ const correction=strength.getByRole("region",{name:"Afgeronde training corrigeren"});
+ await correction.getByRole("textbox",{name:"Trainingsnaam"}).fill("Full body gecorrigeerd");
+ await correction.getByRole("spinbutton",{name:"kg",exact:true}).fill("105");
+ await correction.getByRole("button",{name:"Correctie opslaan"}).click();
+ await strength.getByText("Correctie opgeslagen.",{exact:true}).waitFor();
+ await strength.locator("summary").filter({hasText:"Full body gecorrigeerd"}).click();
+ await strength.getByText("Squat: 5 × 105 kg",{exact:true}).waitFor();
+ await strength.getByRole("button",{name:"Training corrigeren"}).click();
+ await correction.getByRole("textbox",{name:"Trainingsnaam"}).fill("Lokaal voorstel");
+ await page.evaluate(()=>globalThis.simulateStrengthConcurrentEdit());
+ await correction.getByRole("button",{name:"Correctie opslaan"}).click();
+ await strength.getByText(/op een ander apparaat gewijzigd/).waitFor();
+ assert.equal(await correction.getByRole("textbox",{name:"Trainingsnaam"}).inputValue(),"Lokaal voorstel");
+ assert.ok(await correction.getByRole("button",{name:"Correctie opslaan"}).isDisabled());
+ await correction.getByRole("button",{name:"Correctie annuleren"}).click();
+ await strength.getByRole("button",{name:"Historie en Garmin vernieuwen"}).click();
+ await strength.locator("summary").filter({hasText:"Remote update"}).waitFor();
  await nav("trainingLoad");await page.locator("#v2LoadContent .v2-bars").waitFor();await page.getByText("Gemeten trainingsbelasting",{exact:true}).waitFor();await page.getByText("Duurdekking",{exact:true}).waitFor();
  await nav("knowledge");await page.locator("#v1EntryForm").waitFor();await page.locator("[data-v1-tab=knowledge].is-active").waitFor();
  await nav("workouts");
