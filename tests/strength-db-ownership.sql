@@ -40,3 +40,50 @@ end$$;
 select set_config('request.jwt.claim.sub','22222222-2222-2222-2222-222222222222',false);
 do $$begin if exists(select from public.strength_active_drafts) then raise exception 'other owner can read draft';end if;end$$;
 reset role;
+
+-- Completed correction: original data is compared atomically, and other columns are unaffected.
+\ir ../supabase/strength_completed_correction.sql
+do $$begin
+ if has_function_privilege('anon','public.strength_correct_completed_session(uuid,text,jsonb,text,jsonb)','EXECUTE') then
+  raise exception 'anonymous correction access';end if;
+end$$;
+set role authenticated;
+select set_config('request.jwt.claim.sub','11111111-1111-1111-1111-111111111111',false);
+do $$
+declare
+ sid uuid:='33333333-3333-3333-3333-333333333333';
+ before_edit public.strength_live_sessions%rowtype;
+ result jsonb;
+ revised jsonb:='[{"name":"Squat","sets":[{"kg":105,"reps":5,"done":true,"rpe":8.5,"rir":2}]}]';
+begin
+ select * into before_edit from public.strength_live_sessions where id=sid;
+ result:=public.strength_correct_completed_session(sid,before_edit.title,before_edit.exercises,'Corrected',revised);
+ if result->>'title' is distinct from 'Corrected' or result->'exercises' is distinct from revised
+ or result->>'garmin_activity_id' is distinct from before_edit.garmin_activity_id
+ or (result->>'started_at')::timestamptz is distinct from before_edit.started_at
+ or (result->>'finished_at')::timestamptz is distinct from before_edit.finished_at then raise exception 'correction record mismatch'; end if;
+ if public.strength_correct_completed_session(sid,before_edit.title,before_edit.exercises,'Corrected',revised) is distinct from result
+ then raise exception 'retry did not acknowledge existing identical correction'; end if;
+ begin
+  perform public.strength_correct_completed_session(sid,before_edit.title,before_edit.exercises,'Stale',revised);
+  raise exception 'stale correction accepted';
+ exception when serialization_failure then null;end;
+ begin
+  perform public.strength_correct_completed_session(sid,'Corrected',revised,'Invalid','[{"name":"Squat","sets":[{"kg":105,"reps":5,"done":true,"rir":1.5}]}]');
+  raise exception 'invalid value accepted';
+ exception when invalid_parameter_value then null;end;
+ begin
+  perform public.strength_correct_completed_session(sid,'Corrected',revised,'No sets','[]');
+  raise exception 'empty correction accepted';
+ exception when invalid_parameter_value then null;end;
+ if exists(select from public.strength_active_drafts where draft is not null) then raise exception 'correction changed active draft';end if;
+end$$;
+select set_config('request.jwt.claim.sub','22222222-2222-2222-2222-222222222222',false);
+do $$
+begin
+ begin
+  perform public.strength_correct_completed_session('33333333-3333-3333-3333-333333333333','Corrected','[{"name":"Squat","sets":[{"kg":105,"reps":5,"done":true,"rpe":8.5,"rir":2}]}]','Cross-owner','[{"name":"Squat","sets":[{"kg":100,"reps":5,"done":true}]}]');
+  raise exception 'cross-owner correction accepted';
+ exception when serialization_failure then null;end;
+end$$;
+reset role;
