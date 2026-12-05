@@ -89,7 +89,7 @@ begin
 
  delete from public.garmin_sync_jobs;
  insert into public.garmin_sync_jobs(user_id,status,created_at,finished_at,result)
- values(o,'partial',safe_time,safe_time,jsonb_set(partial,'{activity_audit,fit_status}','"rate_or_auth_limit"'));
+ values(o,'partial',safe_time,safe_time,jsonb_set(v_partial,'{activity_audit,fit_status}','"rate_or_auth_limit"'));
  if public.enqueue_garmin_fit_backfill() is not null then raise exception 'ignored existing FIT auth or rate guard'; end if;
  update public.garmin_sync_jobs set result=v_partial;
  if public.enqueue_garmin_fit_backfill() is null then raise exception 'blocked ordinary partial job'; end if;
