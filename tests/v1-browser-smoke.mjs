@@ -95,6 +95,13 @@ try{
  await strength.getByText("Correctie opgeslagen.",{exact:true}).waitFor();
  await strength.locator("summary").filter({hasText:"Full body gecorrigeerd"}).click();
  await strength.getByText("Squat: 5 × 105 kg",{exact:true}).waitFor();
+ const volume=strength.getByRole("region",{name:"Krachtvolume per spiergroep"});
+ await volume.getByText(/1 van 1 uitgevoerde sets ingedeeld/).waitFor();
+ await volume.getByRole("row",{name:/Quadriceps\s+1\s+0/}).waitFor();
+ await volume.getByRole("row",{name:/Bilspieren\s+0\s+1/}).waitFor();
+ await volume.getByRole("combobox",{name:"Periode spiergroepen"}).selectOption("7");
+ assert.equal(await volume.getByRole("combobox",{name:"Periode spiergroepen"}).inputValue(),"7");
+
  await strength.getByRole("button",{name:"Training corrigeren"}).click();
  await correction.getByRole("textbox",{name:"Trainingsnaam"}).fill("Lokaal voorstel");
  await page.evaluate(()=>globalThis.simulateStrengthConcurrentEdit());
