@@ -1,6 +1,6 @@
 import {blankSet,validSet,totals,previousSets,finishable,templateExercises,exerciseProgress,exerciseNames} from "./strengthLogModel.js";
 import {draftFingerprint,snapshotDraft,reconcileDraft} from "./strengthDraftSync.js";
-import {strengthMuscleVolume,STRENGTH_VOLUME_PERIODS,MUSCLE_HISTORY_LIMIT} from "./strengthMuscleVolume.js";
+import {strengthMuscleVolume,STRENGTH_VOLUME_PERIODS,MUSCLE_HISTORY_LIMIT,strengthMuscleWeeks} from "./strengthMuscleVolume.js";
 import {strengthWeeklyVolume} from "./strengthWeeklyVolume.js";
 async function client(){return (await import("../lib/supabase.js")).getSupabaseClient();}
 export function createStrengthLog(root){
@@ -107,6 +107,24 @@ export function createStrengthLog(root){
    details.append(el("p","Deze oefeningen staan niet in de vaste indeling en tellen niet mee per spiergroep."),list);section.append(details);
   }
   if(volume.atHistoryLimit)section.append(el("p","Gebaseerd op maximaal "+MUSCLE_HISTORY_LIMIT+" geladen trainingen. Bij meer trainingen kan de gekozen periode onvolledig zijn."));
+  const weeks=strengthMuscleWeeks(history);
+  const weekly=el("details"),weekWrap=el("div"),weekTable=el("table"),weekHead=el("thead"),weekRow=el("tr"),weekBody=el("tbody");
+  weekly.append(el("summary","Sets per spiergroep per week"),el("p","Directe / meewerkende sets per kalenderweek. De huidige week kan nog onvolledig zijn."));
+  weekWrap.className="v2-table-wrap";weekTable.className="v2-table";
+  const first=el("th","Spiergroep");first.scope="col";weekRow.append(first);
+  for(const w of weeks){const th=el("th",day(w.start)+(w.current?" (deze week)":""));th.scope="col";weekRow.append(th);}
+  weekHead.append(weekRow);
+  const groupMap=new Map(weeks.flatMap(w=>w.groups.map(g=>[g.id,g.label])));
+  for(const [id,label] of [...groupMap].sort((a,b)=>a[1].localeCompare(b[1],"nl"))){
+   const tr=el("tr"),th=el("th",label);th.scope="row";tr.append(th);
+   for(const w of weeks){const g=w.groups.find(g=>g.id===id);tr.append(el("td",(g?.direct??0)+" / "+(g?.secondary??0)));}
+   weekBody.append(tr);
+  }
+  const unknownRow=el("tr"),unknownHead=el("th","Niet ingedeelde sets");unknownHead.scope="row";unknownRow.append(unknownHead);
+  for(const w of weeks)unknownRow.append(el("td",w.unknownSets));weekBody.append(unknownRow);
+  weekTable.append(weekHead,weekBody);weekWrap.append(weekTable);weekly.append(weekWrap);
+  if(history.length>=MUSCLE_HISTORY_LIMIT)weekly.append(el("p","De geschiedenis is begrensd; ook lege weken kunnen onvolledig zijn."));
+  section.append(weekly);
   return section;
  }
  function weeklyVolumePanel(){
