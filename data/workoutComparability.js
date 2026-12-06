@@ -47,10 +47,10 @@ export function getWorkoutComparability(workoutA = {}, workoutB = {}) {
 
 function comparableProfile(workout) {
   const route = getWorkoutAnalysisRoute(workout);
-  const blocks = route.family === "threshold" && route.subtype === "run"
+  const blocks = SUPPORTED_ROUTES.has(route.analysisRoute) && route.subtype === "run"
     ? getAnalysisBlocks(workout, route)
     : null;
-  const reps = Math.round(numberOrZero(blocks?.workBlocks?.length || route.reps));
+  const reps = Math.round(numberOrZero((route.family === "threshold" ? blocks?.workBlocks?.length : null) || route.reps));
   const profile = {
     route,
     family: route.family || null,
@@ -59,6 +59,7 @@ function comparableProfile(workout) {
     workDistance: numberOrZero(route.workDistance),
     workDuration: numberOrZero(route.workDuration),
     reps,
+    recoveryGaps: explicitRecoveryGaps(blocks),
     analysisRoute: route.analysisRoute,
   };
 
@@ -82,7 +83,7 @@ function compareDistanceRepeats(profileA, profileB, reasons) {
   reasons.push(`rep_difference:${repDifference}`);
 
   if (repDifference === 0) {
-    return result(true, "exact", profileA.key, [...reasons, "comparison_level:exact"]);
+    return compareRecovery(profileA, profileB, reasons);
   }
 
   const maxReps = Math.max(profileA.reps, profileB.reps);
@@ -109,7 +110,7 @@ function compareTimeRepeats(profileA, profileB, reasons) {
   reasons.push(`rep_difference:${repDifference}`);
 
   if (repDifference === 0) {
-    return result(true, "exact", profileA.key, [...reasons, "comparison_level:exact"]);
+    return compareRecovery(profileA, profileB, reasons);
   }
 
   if (repDifference <= 1) {
@@ -117,6 +118,42 @@ function compareTimeRepeats(profileA, profileB, reasons) {
   }
 
   return result(false, "none", null, [...reasons, "comparison_level:none"]);
+}
+
+
+// Only use explicitly labeled rest/recovery laps strictly between work blocks.
+// Missing evidence does not become zero seconds. Structural matches with unknown
+// recovery remain useful, but are explicitly marked as such.
+function explicitRecoveryGaps(selection) {
+ const blocks=selection?.workBlocks||[],laps=selection?.laps||[];
+ if(blocks.length<2||!laps.length)return null;
+ const index=new Map();
+ for(let i=0;i<laps.length;i++){
+  const id=laps[i].intervalIndex;
+  if(id==null||index.has(String(id)))return null;
+  index.set(String(id),i);
+ }
+ const bounds=blocks.map(b=>{
+  const positions=(b.sourceLapIndexes||[]).map(id=>index.get(String(id)));
+  return positions.length&&positions.every(Number.isInteger)?[Math.min(...positions),Math.max(...positions)]:null;
+ });
+ if(bounds.some(b=>!b))return null;
+ const gaps=[];
+ for(let i=1;i<bounds.length;i++){
+  const end=bounds[i-1][1],start=bounds[i][0];
+  if(start<=end+1)return null;
+  const between=laps.slice(end+1,start);
+  if(!between.every(l=>["recovery","rest"].includes(String(l.lapRole||"").toLowerCase())&&numberOrZero(l.durationSeconds)>0))return null;
+  gaps.push(between.reduce((n,l)=>n+numberOrZero(l.durationSeconds),0));
+ }
+ return gaps;
+}
+function compareRecovery(a,b,reasons){
+ const x=a.recoveryGaps,y=b.recoveryGaps;
+ if(!x||!y||x.length!==y.length)return result(true,"exact",a.key,[...reasons,"recovery_unverified","comparison_level:exact"]);
+ // Five seconds is a recording tolerance, not a physiological equivalence threshold.
+ const differs=x.some((seconds,i)=>Math.abs(seconds-y[i])>5);
+ return result(true,differs?"similar":"exact",a.key,[...reasons,differs?"different_explicit_recovery":"same_explicit_recovery",differs?"comparison_level:similar":"comparison_level:exact"]);
 }
 
 function comparabilityKey(profile) {
