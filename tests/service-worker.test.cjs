@@ -27,6 +27,7 @@ function setup(fetchImpl) {
           for (const item of paths) entries.set(cacheKey(item), response("precache"));
         },
         async put(request, value) { entries.set(cacheKey(request), value); },
+        async match(request) { return entries.get(cacheKey(request)); },
       };
     },
     async match(request) {
@@ -65,7 +66,7 @@ function setup(fetchImpl) {
 test("online requests refresh cached app assets", async () => {
   const env = setup(async () => response("fresh"));
   const url = SCOPE + "app.js";
-  await (await env.caches.open("trainiq-privacy-v1")).put(url, response("stale"));
+  await (await env.caches.open("trainiq-privacy-v2")).put(url, response("stale"));
   const event = env.dispatch("fetch", { method: "GET", url, mode: "cors" });
   assert.equal((await event.responsePromise).marker, "fresh");
   await event.done();
@@ -75,14 +76,14 @@ test("online requests refresh cached app assets", async () => {
 test("offline requests fall back to cached assets", async () => {
   const env = setup(async () => { throw new Error("offline"); });
   const url = SCOPE + "app.js";
-  await (await env.caches.open("trainiq-privacy-v1")).put(url, response("cached"));
+  await (await env.caches.open("trainiq-privacy-v2")).put(url, response("cached"));
   const event = env.dispatch("fetch", { method: "GET", url, mode: "cors" });
   assert.equal((await event.responsePromise).marker, "cached");
 });
 
 test("offline navigation falls back to cached app shell", async () => {
   const env = setup(async () => { throw new Error("offline"); });
-  await (await env.caches.open("trainiq-privacy-v1")).put("./index.html", response("shell"));
+  await (await env.caches.open("trainiq-privacy-v2")).put("./index.html", response("shell"));
   const event = env.dispatch("fetch", { method: "GET", url: SCOPE + "another-path", mode: "navigate" });
   assert.equal((await event.responsePromise).marker, "shell");
 });
@@ -91,11 +92,11 @@ test("activation deletes only older TrainingIQ caches", async () => {
   const env = setup(async () => response("ok"));
   await env.caches.open("trainiq-v74");
   await env.caches.open("trainiq-v2-84");
-  await env.caches.open("trainiq-privacy-v1");
+  await env.caches.open("trainiq-privacy-v2");
   await env.caches.open("another-app-v1");
   const event = env.dispatch("activate");
   await event.done();
-  assert.deepEqual(await env.caches.keys(), ["trainiq-privacy-v1", "another-app-v1"]);
+  assert.deepEqual(await env.caches.keys(), ["trainiq-privacy-v2", "another-app-v1"]);
 });
 
 test("requests outside the TrainingIQ scope are not intercepted", () => {
@@ -116,3 +117,41 @@ test("failed HTTP responses do not replace cached assets", async () => {
 test("authentication callback query is not intercepted",()=>{const env=setup(async()=>response("ok"));const event=env.dispatch("fetch",{method:"GET",url:SCOPE+"?code=private",mode:"navigate"});assert.equal(event.responsePromise,undefined);});
 
 test("query-bearing non-navigation requests are not intercepted",()=>{const env=setup(async()=>response("ok"));const event=env.dispatch("fetch",{method:"GET",url:SCOPE+"app.js?token=private",mode:"cors"});assert.equal(event.responsePromise,undefined);});
+
+test("versioned public entrypoint is precached and remains available offline",async()=>{
+ const env=setup(async()=>{throw Error("offline")});
+ await env.dispatch("install").done();
+ for(const path of ["app.js?v=pages-release-v2","styles.css?v=pages-release-v2","data/hyroxStationHistory.js"]){
+  const event=env.dispatch("fetch",{method:"GET",url:SCOPE+path,mode:"cors"});
+  assert.equal((await event.responsePromise).marker,"precache");
+ }
+});
+test("no OAuth routes, private query variants or arbitrary files are cached",async()=>{
+ const env=setup(async()=>response("ok"));
+ for(const path of ["oauth.html","app.js?v=pages-release-v2&token=private","unknown.json"]){
+  assert.equal(env.dispatch("fetch",{method:"GET",url:SCOPE+path,mode:"cors"}).responsePromise,undefined);
+ }
+ const event=env.dispatch("fetch",{method:"GET",url:SCOPE+"unknown-path",mode:"navigate"});
+ await event.responsePromise;await event.done();
+ assert.equal(await env.caches.match(SCOPE+"unknown-path"),undefined);
+});
+test("offline assets never fall back to another app's cache",async()=>{
+ const env=setup(async()=>{throw Error("offline")});
+ const url=SCOPE+"app.js";
+ await (await env.caches.open("another-app")).put(url,response("foreign"));
+ const event=env.dispatch("fetch",{method:"GET",url,mode:"cors"});
+ assert.equal((await event.responsePromise).type,"error");
+});
+test("every local app module and HTML versioned entrypoint is precached",async()=>{
+ const env=setup(async()=>{throw Error("offline")});
+ await env.dispatch("install").done();
+ for(const dir of ["data","lib"]){
+  for(const name of fs.readdirSync(path.join(__dirname,"..",dir)).filter(x=>x.endsWith(".js"))){
+   assert.ok(await env.caches.match(SCOPE+dir+"/"+name),dir+"/"+name);
+  }
+ }
+ const html=fs.readFileSync(path.join(__dirname,"..","index.html"),"utf8");
+ for(const match of html.matchAll(/(?:src|href)="\.\/(app\.js\?[^"]+|styles\.css\?[^"]+)"/g)){
+  assert.ok(await env.caches.match(SCOPE+match[1]),match[1]);
+ }
+});
