@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {strengthMuscleVolume,MUSCLE_HISTORY_LIMIT} from "../data/strengthMuscleVolume.js";
+import {strengthMuscleVolume,MUSCLE_HISTORY_LIMIT,strengthMuscleWeeks} from "../data/strengthMuscleVolume.js";
 
 const done=(kg=0,reps=8)=>({kg,reps,done:true});
 const session=(id,started_at,exercises)=>({id,started_at,exercises:exercises.map(([name,sets])=>({name,sets}))});
@@ -46,3 +46,15 @@ test("history limit and empty evidence are represented without guessing dates or
  assert.deepEqual(strengthMuscleVolume([],28,now).groups,[]);
 });
 
+
+test("weekly direct and secondary muscle totals remain separate and current week excludes future days",()=>{
+ const a=session("a","2026-11-29T22:59:59Z",[["Squat",[done(80)]]]);
+ const b=session("b","2026-11-29T23:00:00Z",[["Hack squat",[done(90),done(90)]],["Cable lateral raise",[done(10)]]]);
+ const future=session("future","2026-12-07",[["Squat",[done(100)]]]);
+ const invalid=session("invalid","2026-11-31",[["Squat",[done(100)]]]);
+ const rows=strengthMuscleWeeks([a,b,b,future,invalid],now,2);
+ assert.equal(rows[0].start,"2026-11-23");assert.equal(rows[0].directSets,1);
+ assert.equal(rows[1].start,"2026-11-30");assert.equal(rows[1].directSets,3);
+ assert.equal(get(rows[1],"glutes").secondary,2);assert.equal(get(rows[1],"quadriceps").direct,2);
+ assert.equal(get(rows[1],"shoulders").direct,1);assert.equal(rows[1].current,true);
+});

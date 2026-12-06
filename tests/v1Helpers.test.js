@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {filterLogbook,localDateKey,daysUntil,plannedComparison,monthGrid,weekMonday,goalProgress,nextWeekCopies,suggestPlanMatches,BACKUP_FORMAT,prepareWorkspaceRestore} from "../data/v1Helpers.js";
+import {filterLogbook,localDateKey,daysUntil,plannedComparison,monthGrid,weekMonday,goalProgress,nextWeekCopies,suggestPlanMatches,BACKUP_FORMAT,prepareWorkspaceRestore,planPeriodReview} from "../data/v1Helpers.js";
 const workouts=[{id:"1",date:"2026-11-30",title:"Easy Run",workoutType:"z2",durationMin:40,distanceKm:7},{id:"2",date:"2026-11-29",title:"Intervals",workoutType:"threshold",notes:"Test"}];
 test("filters intersect and include date boundaries",()=>{assert.deepEqual(filterLogbook(workouts,{type:"z2",from:"2026-11-30",to:"2026-11-30",query:"EASY"}),[workouts[0]]);assert.deepEqual(filterLogbook(workouts,{query:"test"}),[workouts[1]]);assert.equal(filterLogbook(workouts,{from:"2026-12-01"}).length,0)});
 test("local calendar and countdown",()=>{assert.equal(localDateKey(new Date(2026,10,30)),"2026-11-30");assert.equal(daysUntil("2026-12-12","2026-11-30"),12);assert.equal(daysUntil(null),null)});
@@ -13,3 +13,16 @@ test("week copies reset completion and avoid identical existing sessions",()=>{c
 test("matches only unique same day sport and target, never existing or future",()=>{const p={id:"p",session_date:"2026-11-30",sport:"running",duration_min:40,distance_km:7};const a={id:"a",date:p.session_date,sport:"running",durationMin:43,distanceKm:7.2};const b={...a,id:"b",durationMin:90};const match=suggestPlanMatches([p],[a,b],"2026-11-30");assert.equal(match.length,1);assert.equal(match[0].workout.id,"a");assert.equal(suggestPlanMatches([p],[a,{...a,id:"c"}],"2026-11-30").length,0);assert.equal(suggestPlanMatches([p,{...p,id:"q"}],[a],"2026-11-30").length,0);assert.equal(suggestPlanMatches([p,{...p,id:"q",completed_workout_id:"a"}],[a],"2026-11-30").length,0);assert.equal(suggestPlanMatches([p],[a],"2026-11-29").length,0)});
 
 test("backup restore isolates owner, strips unknown fields and ignores missing workout links",()=>{const uid="owner";const id="11111111-1111-1111-1111-111111111111";const b={format:BACKUP_FORMAT,ownerId:uid,plans:[{id,user_id:uid,title:"Run",completed_workout_id:"absent",unexpected:"ignored"}],goals:[],records:[],knowledge:[],logbook:[{workout_id:"absent",note:"N"}]};const x=prepareWorkspaceRestore(b,uid,[]);assert.equal(x.rows.plans[0].completed_workout_id,null);assert.equal(x.rows.plans[0].unexpected,undefined);assert.equal(x.skippedNotes,1);assert.throws(()=>prepareWorkspaceRestore(b,"other",[]));assert.throws(()=>prepareWorkspaceRestore({...b,plans:[{...b.plans[0],user_id:"other"}]},uid,[]));assert.throws(()=>prepareWorkspaceRestore({...b,plans:[b.plans[0],b.plans[0]]},uid,[]));});
+
+test("period review excludes future plans and never counts a workout twice",()=>{
+ const a={id:"p",session_date:"2026-12-01",sport:"running",completed_workout_id:"w",duration_min:40,distance_km:8};
+ const w={id:"w",date:"2026-12-01",sport:"running",durationMin:42,distanceKm:null};
+ const rows=[a,{...a,id:"q",session_date:"2026-12-05",completed_workout_id:null},{...a,id:"future",session_date:"2026-12-07",completed_workout_id:null}];
+ const x=planPeriodReview(rows,[w],"2026-12-01","2026-12-31","2026-12-06");
+ assert.deepEqual([x.planned,x.due,x.future,x.linked,x.unlinked,x.conflicts],[3,2,1,1,1,0]);
+ assert.deepEqual(x.minutes,{count:1,planned:40,actual:42});
+ assert.deepEqual(x.km,{count:0,planned:null,actual:null});
+ const conflict=planPeriodReview([a,{...a,id:"q"}],[w],"2026-12-01","2026-12-31","2026-12-06");
+ assert.equal(conflict.conflicts,2);assert.equal(conflict.linked,0);
+ assert.equal(plannedComparison(a,[w]).distanceDelta,null);
+});

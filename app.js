@@ -1,5 +1,6 @@
 import { createStrengthLog } from "./data/strengthLiveLog.js";
 import { summarizeMeasuredErg } from "./data/ergMeasuredSummary.js";
+import { stationHistory } from "./data/hyroxStationHistory.js";
 import { isRacePaceWorkout, isCompromisedWorkout } from "./data/workoutIntent.js";
 import { mountWorkoutStructureReview } from "./data/workoutStructureReview.js";
 import {localSyncDay,dailySyncKey,dailySyncDue} from "./data/dailySyncPolicy.js";
@@ -1076,6 +1077,22 @@ function hyroxSessionMetrics(workout) {
   };
 }
 
+function renderStationHistory(workouts) {
+  const summaries=stationHistory(workouts);
+  return `<details class="z2-collapsible-list"><summary><span><strong>Stationshistorie</strong><small>Alle acht stations · geregistreerde blokken</small></span></summary>
+    <p>Vergelijking uitsluitend bij dezelfde geregistreerde afstand/reps, belasting (indien relevant), context en bronrepresentatie. Beste waarneming is geen officieel wedstrijdrecord. Rust, techniek, ondergrond en taakverdeling kunnen verschillen.</p>
+    <div class="detail-list">${summaries.map(s=>{
+      const v=s.latest;
+      if(!v)return `<div class="summary-card"><strong>${escapeHtml(segmentTypeLabels[s.type])}</strong><span>Nog geen geregistreerde stationtijd.</span></div>`;
+      const amount=x=>[x.distance===null?"":x.distance+" m",x.reps===null?"":x.reps+" reps",x.load===null?"":x.load+" kg"].filter(Boolean).join(" · ")||"omvang onbekend";
+      return `<div class="summary-card"><strong>${escapeHtml(segmentTypeLabels[s.type])}</strong><span>${s.count} blokken · ${s.sessions} sessies</span>
+      <span>Laatste: ${formatDate(v.date)} · ${formatSeconds(v.seconds)} · ${escapeHtml(amount(v))}</span>
+      <span>${s.previous?"Vorige vergelijkbare: "+formatSeconds(s.previous.seconds)+" · verschil "+formatSignedNumber(Math.round(v.seconds-s.previous.seconds))+" s":"Geen eerdere vergelijkbare sessie"}</span>
+      <span>${s.best?"Beste waarneming: "+formatSeconds(s.best.seconds)+" · "+s.comparableSessions+" vergelijkbare sessies":"Geen betrouwbare vergelijking zonder volledige omvang/context"}</span>
+      ${s.recent.map(x=>`<button class="ghost-button compact-button" type="button" data-workout-id="${escapeHtml(x.workoutId)}">${formatDate(x.date)} · ${formatSeconds(x.seconds)} · ${escapeHtml(amount(x))} · ${escapeHtml(x.title)}</button>`).join("")}</div>`;
+    }).join("")}</div></details>`;
+}
+
 function renderHyroxAnalysis() {
   const hyroxWorkouts = sortedWorkouts().filter(isTrueHyroxWorkout);
   return `
@@ -1087,6 +1104,7 @@ function renderHyroxAnalysis() {
           <small>Looptijd, looptempo en stationtijden per sessie.</small>
         </div>
       </div>
+      ${renderStationHistory(hyroxWorkouts)}
       ${hyroxWorkouts.length ? `
         <details class="z2-collapsible-list">
           <summary>
@@ -1258,9 +1276,11 @@ function intensityStats(sessions, kind) {
   const distanceMeters = rows.reduce((sum, row) => sum + numberOrZero(row.distanceMeters), 0);
   const paceValues = paceRows.map((row) => row.paceSecPerKm);
   const avgPace = weightedPaceFromRows(paceRows);
-  const firstPace = paceValues[0] || 0;
-  const lastPace = paceValues[paceValues.length - 1] || 0;
-  const decaySeconds = firstPace && lastPace ? lastPace - firstPace : 0;
+  const sessionDecays = sessions.flatMap(session => {
+    const p=(session.metrics.rows||[]).map(row=>row.paceSecPerKm).filter(v=>Number.isFinite(v)&&v>0);
+    return p.length>=2?[p.at(-1)-p[0]]:[];
+  });
+  const decaySeconds = sessionDecays.length ? sessionDecays.reduce((n,v)=>n+v,0)/sessionDecays.length : null;
   const paceSpread = paceValues.length ? Math.max(...paceValues) - Math.min(...paceValues) : 0;
   const variationPct = avgPace ? (standardDeviation(paceValues) / avgPace) * 100 : 0;
 
@@ -1296,10 +1316,10 @@ function renderIntensityProgressCards(kind, currentStats, previousStats, best) {
   const verdict = intensityProgressVerdict(kind, currentStats, previousStats);
   const decayLabel = kind === "vo2" ? "Verval" : "Stabiliteit";
   const decayValue = kind === "vo2"
-    ? (currentStats.decaySeconds ? formatSignedPace(currentStats.decaySeconds) : "-")
+    ? (currentStats.decaySeconds !== null ? formatSignedPace(currentStats.decaySeconds) : "-")
     : (currentStats.variationPct ? `${currentStats.variationPct.toFixed(1)}%` : "-");
   const decayDelta = kind === "vo2"
-    ? formatSignedPace(currentStats.decaySeconds - previousStats.decaySeconds)
+    ? (currentStats.decaySeconds!==null&&previousStats.decaySeconds!==null?formatSignedPace(currentStats.decaySeconds - previousStats.decaySeconds):"Onvoldoende werkblokken")
     : previousStats.variationPct ? `${(currentStats.variationPct - previousStats.variationPct).toFixed(1)} pt versus vorige periode` : "Geen vorige periode";
 
   return `
@@ -1334,39 +1354,11 @@ function renderIntensityProgressCards(kind, currentStats, previousStats, best) {
 }
 
 function intensityProgressVerdict(kind, currentStats, previousStats) {
-  const config = INTENSITY_ANALYSIS_RULES[kind];
-  if (!currentStats.count) {
-    return { tone: "is-neutral", title: "Nog geen data", detail: "Deze periode heeft nog geen werkblokken die meetellen." };
-  }
-  if (!previousStats.count || !previousStats.avgPace) {
-    return { tone: "is-neutral", title: "Nieuwe baseline", detail: "Nog geen vorige periode voor een eerlijke vergelijking." };
-  }
-
-  const paceDelta = currentStats.avgPace && previousStats.avgPace ? currentStats.avgPace - previousStats.avgPace : 0;
-  const decayDelta = Math.abs(currentStats.decaySeconds || 0) - Math.abs(previousStats.decaySeconds || 0);
-  const stableOrBetterDecay = decayDelta <= config.progressDecaySec;
-  const better = paceDelta <= -config.progressPaceSec && stableOrBetterDecay;
-  const worse = paceDelta >= config.progressPaceSec && decayDelta > config.progressDecaySec;
-
-  if (better) {
-    return {
-      tone: "is-good",
-      title: "Progressie zichtbaar",
-      detail: `Werkblokken zijn minimaal ${config.progressPaceSec} sec/km sneller zonder duidelijk slechter verval.`,
-    };
-  }
-  if (worse) {
-    return {
-      tone: "is-warning",
-      title: "Zwaarder of minder strak",
-      detail: "Werkpace is langzamer en de blokkwaliteit lijkt minder stabiel dan de vorige periode.",
-    };
-  }
-  return {
-    tone: "is-neutral",
-    title: "Stabiel",
-    detail: `Nog geen duidelijke sprong volgens je drempel van ${config.progressPaceSec} sec/km.`,
-  };
+  if (!currentStats.count || !currentStats.avgPace) return { tone:"is-neutral",title:"Nog geen data",detail:"Geen bruikbare werkpace in deze periode." };
+  if (!previousStats.count || !previousStats.avgPace) return { tone:"is-neutral",title:"Nieuwe baseline",detail:"Nog geen eerdere bruikbare periode." };
+  // Family-level periods can mix workouts of different distance, rest and intensity.
+  // Show observations rather than converting those mixed averages into a fitness claim.
+  return { tone:"is-neutral",title:"Periodeverschil",detail:"Verschillende intervalstructuren kunnen meetellen. Gebruik de vergelijking in een individuele workout voor gelijksoortige sessies; dit is geen bewezen fitnessverandering." };
 }
 
 function renderIntensityReferenceCard(kind, currentStats, sessions) {
@@ -10494,7 +10486,7 @@ function coachIntensityAnswer(kind) {
       duration: formatDuration(Math.round(stats.durationMin)),
       reps: `${stats.usableRows}/${session.metrics.reps || stats.usableRows}`,
       drift: kind === "vo2"
-        ? (stats.decaySeconds ? formatSignedPace(stats.decaySeconds) : "-")
+        ? (stats.decaySeconds !== null ? formatSignedPace(stats.decaySeconds) : "-")
         : (stats.variationPct ? `${stats.variationPct.toFixed(1)}%` : "-"),
     };
   });
