@@ -1,7 +1,7 @@
 // Read-only Garmin availability probe. No raw health data or credentials in browser.
 import {getSupabaseClient} from "../lib/supabase.js";
+import {garminStatusMessage} from "./garminStatusMessage.js";
 const names={hrv:"HRV",sleep:"Slaap",bodyBattery:"Body Battery",dailySummary:"Dagoverzicht (o.a. rusthartslag)",vo2max:"VO₂max",heartRateZones:"Hartslagzones"};
-const statusLabels={missing_secret:"Garmin-secret ontbreekt in Supabase.",token_rejected:"Garmin heeft de API-sleutel geweigerd.",invalid_token_response:"Garmin gaf geen geldig toegangstoken terug.",network_error:"Geen verbinding met Garmin."};
 export function bindGarminConnection(){
  const button=document.querySelector("#garminCheckButton"),status=document.querySelector("#garminStatus"),list=document.querySelector("#garminSources");
  if(!button||!status||!list)return;
@@ -16,7 +16,7 @@ export function bindGarminConnection(){
    const after=await client.auth.getUser();
    if(after.error||after.data.user?.id!==before.data.user.id){status.textContent="Log opnieuw in om Garmin te testen.";return;}
    if(error)throw Error("De beveiligde verbindingscheck is niet beschikbaar.");
-   if(data?.status!=="connected"){status.textContent=statusLabels[data?.status]||"Garmin niet verbonden.";return;}
+   if(data?.status!=="connected"){status.textContent=garminStatusMessage(data);return;}
    status.textContent="Garmin-sleutel geaccepteerd. Databronnen gecontroleerd voor "+data.range.startDate+" t/m "+data.range.endDate+".";
    for(const item of data.sources||[]){
     const row=document.createElement("div");row.className="summary-card";
