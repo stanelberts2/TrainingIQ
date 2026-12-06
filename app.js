@@ -1,5 +1,6 @@
 import { createStrengthLog } from "./data/strengthLiveLog.js";
 import { summarizeMeasuredErg } from "./data/ergMeasuredSummary.js";
+import { stationHistory } from "./data/hyroxStationHistory.js";
 import { isRacePaceWorkout, isCompromisedWorkout } from "./data/workoutIntent.js";
 import { mountWorkoutStructureReview } from "./data/workoutStructureReview.js";
 import {localSyncDay,dailySyncKey,dailySyncDue} from "./data/dailySyncPolicy.js";
@@ -1076,6 +1077,22 @@ function hyroxSessionMetrics(workout) {
   };
 }
 
+function renderStationHistory(workouts) {
+  const summaries=stationHistory(workouts);
+  return `<details class="z2-collapsible-list"><summary><span><strong>Stationshistorie</strong><small>Alle acht stations · geregistreerde blokken</small></span></summary>
+    <p>Vergelijking uitsluitend bij dezelfde geregistreerde afstand/reps, belasting (indien relevant), context en bronrepresentatie. Beste waarneming is geen officieel wedstrijdrecord. Rust, techniek, ondergrond en taakverdeling kunnen verschillen.</p>
+    <div class="detail-list">${summaries.map(s=>{
+      const v=s.latest;
+      if(!v)return `<div class="summary-card"><strong>${escapeHtml(segmentTypeLabels[s.type])}</strong><span>Nog geen geregistreerde stationtijd.</span></div>`;
+      const amount=x=>[x.distance===null?"":x.distance+" m",x.reps===null?"":x.reps+" reps",x.load===null?"":x.load+" kg"].filter(Boolean).join(" · ")||"omvang onbekend";
+      return `<div class="summary-card"><strong>${escapeHtml(segmentTypeLabels[s.type])}</strong><span>${s.count} blokken · ${s.sessions} sessies</span>
+      <span>Laatste: ${formatDate(v.date)} · ${formatSeconds(v.seconds)} · ${escapeHtml(amount(v))}</span>
+      <span>${s.previous?"Vorige vergelijkbare: "+formatSeconds(s.previous.seconds)+" · verschil "+formatSignedNumber(Math.round(v.seconds-s.previous.seconds))+" s":"Geen eerdere vergelijkbare sessie"}</span>
+      <span>${s.best?"Beste waarneming: "+formatSeconds(s.best.seconds)+" · "+s.comparableSessions+" vergelijkbare sessies":"Geen betrouwbare vergelijking zonder volledige omvang/context"}</span>
+      ${s.recent.map(x=>`<button class="ghost-button compact-button" type="button" data-workout-id="${escapeHtml(x.workoutId)}">${formatDate(x.date)} · ${formatSeconds(x.seconds)} · ${escapeHtml(amount(x))} · ${escapeHtml(x.title)}</button>`).join("")}</div>`;
+    }).join("")}</div></details>`;
+}
+
 function renderHyroxAnalysis() {
   const hyroxWorkouts = sortedWorkouts().filter(isTrueHyroxWorkout);
   return `
@@ -1087,6 +1104,7 @@ function renderHyroxAnalysis() {
           <small>Looptijd, looptempo en stationtijden per sessie.</small>
         </div>
       </div>
+      ${renderStationHistory(hyroxWorkouts)}
       ${hyroxWorkouts.length ? `
         <details class="z2-collapsible-list">
           <summary>
