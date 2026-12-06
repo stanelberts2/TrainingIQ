@@ -20,7 +20,8 @@ export function daysUntil(date, today = localDateKey()) {
 export function plannedComparison(plan, workouts) {
   const workout = workouts.find(w => String(w.id) === String(plan.completed_workout_id || ""));
   if (!workout) return { workout: null, minutesDelta: null, distanceDelta: null };
-  return { workout, minutesDelta: plan.duration_min == null ? null : Number(workout.durationMin || 0)-Number(plan.duration_min), distanceDelta: plan.distance_km == null ? null : Number(workout.distanceKm || 0)-Number(plan.distance_km) };
+  const delta=(a,b)=>{const actual=measuredNumber(a),target=measuredNumber(b);return actual===null||target===null?null:actual-target;};
+  return { workout, minutesDelta: delta(workout.durationMin,plan.duration_min), distanceDelta: delta(workout.distanceKm,plan.distance_km) };
 }
 
 export function monthGrid(month) {
@@ -111,4 +112,29 @@ export function prepareWorkspaceRestore(backup,uid,existingWorkoutIds){
   }
  }
  return {rows:result,skippedNotes};
+}
+
+const measuredNumber=value=>(typeof value==="number"||typeof value==="string"&&value.trim())&&Number.isFinite(Number(value))&&Number(value)>=0?Number(value):null;
+export function planPeriodReview(plans,workouts,from,to,today=localDateKey()){
+ const dueEnd=to<today?to:today;
+ const selected=plans.filter(p=>p.session_date>=from&&p.session_date<=to);
+ const due=selected.filter(p=>p.session_date<=dueEnd);
+ const workoutMap=new Map(workouts.filter(w=>w.id).map(w=>[String(w.id),w]));
+ const linkedCounts=new Map();
+ for(const p of plans)if(p.completed_workout_id){const id=String(p.completed_workout_id);linkedCounts.set(id,(linkedCounts.get(id)||0)+1);}
+ const matched=[],conflicts=[];
+ for(const p of due){
+  if(!p.completed_workout_id)continue;
+  const id=String(p.completed_workout_id),w=workoutMap.get(id);
+  if(!w||linkedCounts.get(id)!==1||w.date>today){conflicts.push(p);continue;}
+  matched.push({plan:p,workout:w});
+ }
+ const metric=(rows,key)=>{const values=rows.map(r=>measuredNumber(r[key])).filter(v=>v!==null);return {total:values.length?values.reduce((n,v)=>n+v,0):null,count:values.length};};
+ const paired=(target,actual)=>{
+  const pairs=matched.map(({plan,workout})=>[measuredNumber(plan[target]),measuredNumber(workout[actual])]).filter(([a,b])=>a!==null&&b!==null);
+  return {count:pairs.length,planned:pairs.length?pairs.reduce((n,p)=>n+p[0],0):null,actual:pairs.length?pairs.reduce((n,p)=>n+p[1],0):null};
+ };
+ const sports=[...new Set(due.map(p=>p.sport))].sort().map(sport=>({sport,planned:due.filter(p=>p.sport===sport).length,linked:matched.filter(p=>p.plan.sport===sport).length}));
+ return {from,to,planned:selected.length,due:due.length,future:selected.length-due.length,linked:matched.length,unlinked:due.length-matched.length-conflicts.length,conflicts:conflicts.length,
+  plannedMinutes:metric(due,"duration_min"),plannedKm:metric(due,"distance_km"),minutes:paired("duration_min","durationMin"),km:paired("distance_km","distanceKm"),sports};
 }
