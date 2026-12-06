@@ -141,3 +141,13 @@ function thresholdTime(reps, duration, distance) {
 }
 
 console.log("workoutComparability tests passed");
+
+{
+ const a=workout({title:"6x1000 threshold",workoutType:"threshold",intervals:distanceRepeats(6,1000,250,90)});
+ const b=workout({title:"6x1000 threshold",workoutType:"threshold",intervals:distanceRepeats(6,1000,250,180)});
+ const r=getWorkoutComparability(a,b);
+ assert.equal(r.level,"similar");
+ assert.ok(r.reasons.includes("different_explicit_recovery"));
+ const same=getWorkoutComparability(a,{...a,intervals:distanceRepeats(6,1000,250,94)});
+ assert.equal(same.level,"exact");
+}
