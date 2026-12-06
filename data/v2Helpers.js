@@ -90,3 +90,16 @@ export function v2SourceQuality(rows){
   missingRunningHr:running.filter(r=>{const hr=num(r.avg_hr??r.avgHr);return hr===null||hr<35||hr>230;})
  };
 }
+
+export function fitCoverageSummary(rows){
+ return {
+  total:rows.length,
+  streams:rows.filter(r=>r.stream_status==="complete").length,
+  missingStreams:rows.filter(r=>r.stream_status!=="complete").length,
+  laps:rows.filter(r=>r.fit_status==="complete"&&num(r.lap_count)>0).length,
+  noLaps:rows.filter(r=>r.fit_status==="no_laps").length,
+  matched:rows.filter(r=>r.match_status==="matched").length,
+  unresolved:rows.filter(r=>["ambiguous","distance_conflict"].includes(r.match_status)).length,
+  garminOnly:rows.filter(r=>r.match_status==="garmin_only").length
+ };
+}
