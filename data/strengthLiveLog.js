@@ -1,8 +1,9 @@
 import {blankSet,validSet,totals,previousSets,finishable,templateExercises,exerciseProgress,exerciseNames} from "./strengthLogModel.js";
 import {draftFingerprint,snapshotDraft,reconcileDraft} from "./strengthDraftSync.js";
+import {strengthMuscleVolume,STRENGTH_VOLUME_PERIODS,MUSCLE_HISTORY_LIMIT} from "./strengthMuscleVolume.js";
 async function client(){return (await import("../lib/supabase.js")).getSupabaseClient();}
 export function createStrengthLog(root){
- let owner=null, generation=0, active=null, history=[], busy=false, timerEnd=0, restSeconds=90, favorites=[], templates=[], garmin=[], progressName="";
+ let owner=null, generation=0, active=null, history=[], busy=false, timerEnd=0, restSeconds=90, favorites=[], templates=[], garmin=[], progressName="", muscleDays=28;
  const el=(tag,txt)=>{const n=document.createElement(tag);if(txt!==undefined)n.textContent=txt;return n;};
  const button=(txt,fn)=>{const b=el("button",txt);b.type="button";b.className="ghost-button";b.disabled=busy;b.onclick=fn;return b;};
  const key=()=> "trainiq-strength-draft:"+owner;
@@ -19,10 +20,10 @@ export function createStrengthLog(root){
  function resolveConflict(useCloud){if(!sync?.conflict)return;if(!confirm(useCloud?"Cloudversie gebruiken? Lokale wijzigingen worden vervangen.":"Lokale versie behouden? De cloudversie wordt vervangen."))return;const remote=sync.remote;if(useCloud){active=snapshotDraft(remote?.draft??null);local();timerEnd=0;}remember(remote);sync.conflict=false;syncLabel(useCloud?"Cloudversie geladen":"Lokale versie wordt gesynchroniseerd");paint();if(!useCloud)scheduleSync();}
  function local(){try{localStorage.setItem(key(),JSON.stringify(active));return true;}catch{return false;}}
  function change(){status=local()?"Concept op dit apparaat opgeslagen":"Concept niet opgeslagen; houd deze pagina open";scheduleSync();paint();}
- async function load(uid){if(sync)clearTimeout(sync.timer);const g=++generation;owner=uid;sync=uid?{known:false,remote:null,conflict:false,pending:null,reading:null,timer:null,message:"Cloudconcept laden…"}:null;active=null;history=[];favorites=[];templates=[];garmin=[];progressName="";busy=false;timerEnd=0;restSeconds=90;status="";correction=null;root.replaceChildren();if(!uid)return;
+ async function load(uid){if(sync)clearTimeout(sync.timer);const g=++generation;owner=uid;sync=uid?{known:false,remote:null,conflict:false,pending:null,reading:null,timer:null,message:"Cloudconcept laden…"}:null;active=null;history=[];favorites=[];templates=[];garmin=[];progressName="";muscleDays=28;busy=false;timerEnd=0;restSeconds=90;status="";correction=null;root.replaceChildren();if(!uid)return;
  try{active=JSON.parse(localStorage.getItem(key())||"null");}catch{}
  busy=true;paint();
- try{const {data,error}=await (await client()).from("strength_live_sessions").select("id,title,started_at,finished_at,exercises,garmin_activity_id").eq("user_id",uid).order("finished_at",{ascending:false}).limit(100);if(error)throw error;if(g!==generation)return;history=data||[];status="";
+ try{const {data,error}=await (await client()).from("strength_live_sessions").select("id,title,started_at,finished_at,exercises,garmin_activity_id").eq("user_id",uid).order("finished_at",{ascending:false}).limit(MUSCLE_HISTORY_LIMIT);if(error)throw error;if(g!==generation)return;history=data||[];status="";
  const c=await client();const [prefs,activities]=await Promise.all([c.from("strength_log_preferences").select("favorites,templates").eq("user_id",uid).maybeSingle(),c.from("garmin_activity_summary").select("activity_id,activity_name,start_local,activity_type,duration_seconds,avg_hr,max_hr").eq("user_id",uid).order("start_local",{ascending:false}).limit(150)]);if(g!==generation)return;if(prefs.error)throw prefs.error;favorites=prefs.data?.favorites||[];templates=prefs.data?.templates||[];if(activities.error)throw activities.error;garmin=(activities.data||[]).filter(a=>/strength|weight|kraft|kracht/i.test(a.activity_type||""));}
  catch(e){if(g!==generation)return;status="Cloudhistorie niet beschikbaar: "+e.message;}
  if(g===generation){if(active&&history.some(s=>s.id===active.id)){active=null;local();}await readCloud();if(g===generation){busy=false;paint();if(!sync.conflict)scheduleSync();}}}
@@ -78,6 +79,35 @@ export function createStrengthLog(root){
   }
   const save=button("Correctie opslaan",saveCorrection);save.disabled=busy||edit.conflict;section.append(save,button("Correctie annuleren",()=>{correction=null;status="";paint();}));return section;
  }
+ function muscleVolumePanel(){
+  const section=el("section");
+  section.setAttribute("aria-label","Krachtvolume per spiergroep");
+  const volume=strengthMuscleVolume(history,muscleDays);
+  const title=el("h3","Krachtvolume per spiergroep");
+  const periodLabel=el("label","Periode spiergroepen"),period=el("select");
+  for(const days of STRENGTH_VOLUME_PERIODS){const option=el("option",days+" dagen");option.value=String(days);period.append(option);}
+  period.value=String(muscleDays);
+  period.onchange=()=>{muscleDays=Number(period.value);section.replaceWith(muscleVolumePanel());root.querySelector('[aria-label="Periode spiergroepen"]')?.focus();};
+  period.setAttribute("aria-label","Periode spiergroepen");periodLabel.append(period);
+  const day=d=>d.split("-").reverse().join("-");
+  section.append(title,periodLabel,el("p",day(volume.start)+" t/m "+day(volume.end)),
+   el("p",volume.directSets+" van "+volume.savedSets+" uitgevoerde sets ingedeeld · "+volume.sessions+" trainingen"),
+   el("p","Volume = aantal uitgevoerde sets, niet kilo's. Elke bekende oefening telt direct voor één hoofddoel. Meewerkende sets staan apart en tel je niet bij het directe volume op."));
+  if(volume.groups.length){
+   const wrap=el("div"),table=el("table"),head=el("thead"),row=el("tr"),body=el("tbody");
+   wrap.className="v2-table-wrap";table.className="v2-table";
+   for(const label of ["Spiergroep","Directe sets","Meewerkende sets"]){const th=el("th",label);th.scope="col";row.append(th);}head.append(row);
+   for(const group of volume.groups){const tr=el("tr"),th=el("th",group.label);th.scope="row";tr.append(th,el("td",group.direct),el("td",group.secondary));body.append(tr);}
+   table.append(head,body);wrap.append(table);section.append(wrap);
+  }else if(!volume.savedSets)section.append(el("p","Geen uitgevoerde sets in deze periode."));
+  if(volume.unknown.length){
+   const details=el("details"),list=el("ul");details.append(el("summary",volume.unknownSets+" sets niet ingedeeld"));
+   for(const exercise of volume.unknown)list.append(el("li",exercise.name+" · "+exercise.sets+" sets"));
+   details.append(el("p","Deze oefeningen staan niet in de vaste indeling en tellen niet mee per spiergroep."),list);section.append(details);
+  }
+  if(volume.atHistoryLimit)section.append(el("p","Gebaseerd op maximaal "+MUSCLE_HISTORY_LIMIT+" geladen trainingen. Bij meer trainingen kan de gekozen periode onvolledig zijn."));
+  return section;
+ }
  function paint(){root.replaceChildren();if(!owner)return;const panel=el("article");panel.className="panel";root.append(panel);panel.append(el("h2","Krachtlogboek"),el("p",status));const cloudStatus=el("p",sync?.message||"");cloudStatus.setAttribute("data-strength-sync","");panel.append(cloudStatus);if(sync?.conflict){panel.append(button("Cloudversie gebruiken",()=>resolveConflict(true)),button("Dit apparaat behouden",()=>resolveConflict(false)));}panel.append(button("Cloudconcept vernieuwen",refreshCloud));
  if(!active){const title=el("input");title.placeholder="Full body";title.maxLength=100;panel.append(title,button("Start training",()=>{active={id:crypto.randomUUID(),title:title.value.trim()||"Full body",started_at:new Date().toISOString(),exercises:[]};change();}));for(const t of templates){panel.append(button("Start "+t.name,()=>{active={id:crypto.randomUUID(),title:t.name,started_at:new Date().toISOString(),exercises:templateExercises(t.exercises)};change();}),button("Verwijder schema "+t.name,()=>{if(confirm("Schema verwijderen?"))savePrefs(favorites,templates.filter(x=>x.id!==t.id));}));}}
  else{panel.append(el("h3",active.title));const t=totals(active.exercises);const stats=el("p",t.count+"/"+t.total+" sets · "+t.volume.toLocaleString("nl-NL")+" kg volume");panel.append(stats);
@@ -88,6 +118,7 @@ export function createStrengthLog(root){
  panel.append(button("Opslaan als schema",()=>{if(!active.exercises.length)return;const n=prompt("Naam trainingsschema",active.title);if(n?.trim())savePrefs(favorites,[...templates,{id:crypto.randomUUID(),name:n.trim().slice(0,100),exercises:templateExercises(active.exercises)}]);}));const end=button("Training afronden",finish);end.disabled=busy||sync?.conflict||!finishable(active.exercises);panel.append(end,button("Concept verwijderen",()=>{if(confirm("Concept definitief verwijderen?")){active=null;timerEnd=0;change();}}));}
  if(correction)panel.append(correctionEditor());
  const refreshHistory=button("Historie en Garmin vernieuwen",async()=>{const uid=owner,g=generation;if(!active||local()){await flushDraft();if(!correction&&g===generation)load(uid);}});refreshHistory.disabled=busy||!!correction;panel.append(refreshHistory,el("h3","Trainingshistorie"));for(const s of history.slice(0,20)){const d=el("details");d.append(el("summary",s.title+" · "+new Date(s.started_at).toLocaleDateString("nl-NL")));for(const e of s.exercises)d.append(el("p",e.name+": "+e.sets.filter(x=>x.done).map(x=>x.reps+" × "+x.kg+" kg").join(", ")));const selection=el("select");selection.setAttribute("aria-label","Garmin-activiteit koppelen");const none=el("option","Niet gekoppeld");none.value="";selection.append(none);for(const a of garmin.filter(a=>a.activity_id===s.garmin_activity_id||!history.some(h=>h.id!==s.id&&h.garmin_activity_id===a.activity_id))){const option=el("option",a.start_local.replace("T"," ").slice(0,16)+" · "+a.activity_name+" · "+Math.round(a.duration_seconds/60)+" min");option.value=a.activity_id;selection.append(option);}if(s.garmin_activity_id&&!garmin.some(a=>a.activity_id===s.garmin_activity_id)){const existing=el("option","Huidige koppeling (niet in recente lijst)");existing.value=s.garmin_activity_id;selection.append(existing);}selection.value=s.garmin_activity_id||"";selection.disabled=busy;d.append(selection,button("Garmin-koppeling opslaan",()=>linkGarmin(s,selection.value)));const linked=garmin.find(a=>a.activity_id===s.garmin_activity_id);if(linked)d.append(el("p","Garmin: "+(linked.duration_seconds==null?"—":Math.round(linked.duration_seconds/60)+" min")+" · "+(linked.avg_hr??"—")+" bpm gemiddeld"));const edit=button("Training corrigeren",()=>beginCorrection(s));edit.disabled=busy||!!correction;d.append(edit);d.append(button("Herhaal training",()=>{if(active)return;active={id:crypto.randomUUID(),title:s.title,started_at:new Date().toISOString(),exercises:templateExercises(s.exercises)};change();}));panel.append(d);}
+ panel.append(muscleVolumePanel());
  panel.append(el("h3","Progressie per oefening"));const names=exerciseNames(history,favorites);if(names.length){const picker=el("select");picker.setAttribute("aria-label","Oefening voor progressie");for(const n of names){const o=el("option",n);o.value=n;picker.append(o);}picker.value=names.includes(progressName)?progressName:names[0];picker.onchange=()=>{progressName=picker.value;paint();};panel.append(picker);const rows=exerciseProgress(history,picker.value);const last=rows.at(-1),prev=rows.at(-2);if(last){const valid1RM=rows.map(r=>r.estimated1RM).filter(v=>v!==null);panel.append(el("p","Record: "+Math.max(...rows.map(r=>r.maxKg))+" kg · geschatte 1RM "+(valid1RM.length?Math.round(Math.max(...valid1RM))+" kg":"—")));panel.append(el("p","Laatste: "+last.maxKg+" kg max · "+last.volume+" kg volume · geschatte 1RM "+(last.estimated1RM===null?"—":Math.round(last.estimated1RM)+" kg")));if(prev)panel.append(el("p","Verschil t.o.v. vorige sessie: "+(last.volume-prev.volume)+" kg volume"));const peak=Math.max(1,...rows.map(x=>x.volume));for(const v of rows.slice(-12)){const label=el("p",new Date(v.date).toLocaleDateString("nl-NL")+" · "+v.volume+" kg");const bar=el("div");bar.style.cssText="height:8px;background:currentColor;opacity:.65;border-radius:4px;width:"+100*v.volume/peak+"%";panel.append(label,bar);}}else panel.append(el("p","Nog geen uitgevoerde sets."));}
  }
  setInterval(()=>{if(owner&&active)root._tick?.();},1000);
