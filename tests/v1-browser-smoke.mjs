@@ -4,9 +4,10 @@ const mock = `
 const owner="11111111-1111-1111-1111-111111111111";
 let user={id:owner,email:"fixture@example.invalid"}, next=1;
 const tables={
- workouts:[{id:"fixture-run",user_id:owner,source:"strava",external_id:"123",date:"2026-11-30",sport:"running",title:"Easy run fixture",workout_type:"z2",duration_min:40,distance_km:7,avg_hr:145,max_hr:149,notes:"Strava description",raw_payload:{},workout_laps:[],workout_segments:[]}],
+ workouts:[{id:"fixture-run",user_id:owner,source:"strava",external_id:"123",date:"2026-11-30",sport:"running",title:"Easy run fixture",workout_type:"z2",duration_min:40,distance_km:7,avg_hr:145,max_hr:149,notes:"Strava description",raw_payload:{},workout_laps:[],workout_segments:[]},{id:"fixture-hyrox",user_id:owner,source:"manual",date:"2026-11-29",sport:"hyrox",title:"HYROX training fixture",workout_type:"hyrox",duration_min:40,distance_km:0,raw_payload:{},workout_laps:[],workout_segments:[{id:"synthetic-station",segment_type:"sled_push",duration_seconds:60,distance_meters:50,weight_kg:100}]}],
  garmin_recovery_overview:[{user_id:owner,calendar_date:"2026-11-22",last_synced_at:"2026-11-22T08:00:00Z",hrv_ms:61,hrv_weekly_ms:63,sleep_minutes:419,sleep_score:76,resting_hr_bpm:51,body_battery_max:92,body_battery_latest:55,stress_avg:22},{user_id:owner,calendar_date:"2026-11-21",hrv_ms:62,sleep_minutes:479,sleep_score:80,resting_hr_bpm:52}],
  trainingiq_combined_workouts:[{id:"synthetic-load",user_id:owner,date:new Intl.DateTimeFormat("sv-SE",{timeZone:"Europe/Amsterdam"}).format(new Date()),sport:"running",title:"Synthetic load workout",sources:["intervals_icu"],duration_min:40,distance_km:7,avg_hr:145,intervals_load:30}],
+ trainingiq_intervals_threshold_observations:[{user_id:owner,date:"2026-11-29",sport:"running",lthr_bpm:170,threshold_pace_sec_km:260},{user_id:owner,date:"2026-11-29",sport:"running",lthr_bpm:172,threshold_pace_sec_km:255}],
  workout_logbook_entries:[],planned_sessions:[],training_goals:[],personal_records:[],knowledge_entries:[],data_sources:[]
 };
 class Query{
@@ -70,9 +71,9 @@ try{
  await page.goto("http://127.0.0.1:5173/",{waitUntil:"domcontentloaded"});
  await page.locator("body.is-authenticated").waitFor();
  await page.waitForFunction(()=>document.querySelector("#v2DashboardRecovery").textContent.includes("61 ms"));
- await nav("recovery");await page.locator("#v2Metric").waitFor();await page.locator("#v2Metric").selectOption("sleep_score");await page.locator("#v2RecoveryPeriod").selectOption("7");await page.locator("#v2RecoveryDay").selectOption("2026-11-21");assert.match(await page.locator(".v2-day-grid").textContent(),/7u 59m/);
+ await nav("recovery");await page.getByText("Herstel en training · laatste 14 dagen",{exact:true}).waitFor();await page.locator("#v2Metric").waitFor();await page.locator("#v2Metric").selectOption("sleep_score");await page.locator("#v2RecoveryPeriod").selectOption("7");await page.locator("#v2RecoveryDay").selectOption("2026-11-21");assert.match(await page.locator(".v2-day-grid").textContent(),/7u 59m/);
  await nav("running");await page.locator("#v2RunningContent .v2-kpi").first().waitFor();await page.locator("[data-v2-analysis=z2]").click();await page.locator("#analysis.is-visible").waitFor();
- await nav("hyrox");await page.locator("#v2HyroxContent .v2-kpi").first().waitFor();await nav("strength");await page.getByText("Krachtoefeningen",{exact:true}).waitFor();
+ await nav("hyrox");await page.locator("#v2HyroxContent .v2-kpi").first().waitFor();await page.locator("[data-v2-analysis=hyrox]").click();await page.getByText("Stationshistorie",{exact:true}).click();await page.getByText("Laatste:",{exact:false}).filter({hasText:"50 m"}).first().waitFor();await nav("strength");await page.getByText("Krachtoefeningen",{exact:true}).waitFor();
  const strength=page.locator("#strengthLiveLog");
  await strength.getByRole("button",{name:"Start training",exact:true}).click();
  await strength.getByPlaceholder("Oefening toevoegen").fill("Squat");
@@ -101,6 +102,7 @@ try{
  await volume.getByRole("row",{name:/Bilspieren\s+0\s+1/}).waitFor();
  await volume.getByRole("combobox",{name:"Periode spiergroepen"}).selectOption("7");
  assert.equal(await volume.getByRole("combobox",{name:"Periode spiergroepen"}).inputValue(),"7");
+ await volume.getByText("Sets per spiergroep per week",{exact:true}).click();await volume.getByRole("row",{name:/Quadriceps.*1 \/ 0/}).waitFor();
 
  await strength.getByRole("button",{name:"Training corrigeren"}).click();
  await correction.getByRole("textbox",{name:"Trainingsnaam"}).fill("Lokaal voorstel");
@@ -133,7 +135,7 @@ try{
  const download=page.waitForEvent("download");
  await page.locator("#exportWorkoutsV1").click();
  assert.match((await download).suggestedFilename(),/trainingiq-workouts/);
- await nav("v1Workspace");await form.waitFor();
+ await nav("v1Workspace");await form.waitFor();await page.getByText(/Weekevaluatie ·/).waitFor();await page.getByText(/Maandevaluatie ·/).waitFor();
  await fill("title","Planned easy run");await fill("session_date","2026-12-01");await select("sport","running");await select("phase","taper");await fill("duration_min","45");await fill("distance_km","8");await select("completed_workout_id","fixture-run");await saved();
  await page.waitForFunction(()=>document.querySelector("#v1EntryList").textContent.includes("Verschil minuten: -5"));
  await page.locator('[data-v1-day="2026-12-01"]').click();
@@ -160,7 +162,7 @@ try{
  const calendar=await page.locator(".v1-calendar").boundingBox();assert.ok(calendar&&calendar.width<=390,"Calendar must fit mobile viewport");
  await nav("recovery");await page.locator("#v2RecoveryContent .v2-chart").waitFor();assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),"Recovery mobile must fit viewport");
  await nav("data");await page.locator("#garminCheckButton").click();await page.waitForFunction(()=>document.querySelector("#garminStatus").textContent.includes("Garmin-sleutel geaccepteerd"));assert.match(await page.locator("#garminSources").textContent(),/HRV/);
- await nav("profile");await page.locator("#profileSignOutButton").click();await page.locator("body.is-auth-required").waitFor();
+ await nav("profile");await page.getByText("Intervals.icu · historische drempelinstellingen",{exact:true}).waitFor();await page.locator("#v2ZoneProfile").getByText("170 / 172 bpm",{exact:true}).waitFor();await page.locator("#profileSignOutButton").click();await page.locator("body.is-auth-required").waitFor();
  assert.equal(await page.locator("#v1WorkspaceContent").textContent(),"");
  assert.ok(!(await page.locator("#v2DashboardRecovery").textContent()).includes("61 ms"),"Recovery cleared on logout");
  assert.deepEqual(errors,[]);
