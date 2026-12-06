@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
-const paths=["../data/strengthLogModel.js","../data/strengthDraftSync.js","../data/v2Helpers.js","../data/strengthMuscleVolume.js","../data/strengthLiveLog.js"];
+const paths=["../data/strengthLogModel.js","../data/strengthDraftSync.js","../data/v2Helpers.js","../data/strengthMuscleVolume.js","../data/strengthWeeklyVolume.js","../data/strengthLiveLog.js"];
 const sources=paths.map(p=>readFileSync(new URL(p,import.meta.url),"utf8"));
 class E{constructor(tag){this.tagName=tag;this.children=[];this._text="";this.value="";this.disabled=false;this.style={};this.attributes={};}append(...nodes){this.children.push(...nodes)}replaceChildren(){this.children=[];this._text=""}set textContent(v){this._text=String(v);this.children=[]}get textContent(){return this._text+this.children.map(n=>n.textContent??n).join(" ")}setAttribute(k,v){this.attributes[k]=v}all(){return [this,...this.children.flatMap(n=>n.all?.()||[])]}querySelector(q){return this.all().find(n=>Object.hasOwn(n.attributes,q.slice(1,-1)))||null}}
 test("two devices keep independent snapshots and reject a conflicting write",async()=>{
