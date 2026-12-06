@@ -35,3 +35,26 @@ export function monthlyProgress(rows,end,months=3){
  return buckets;
 }
 export function cyclingEvidence(rows,end){const candidates=[...new Map(between(rows,shiftDay(end,-89),end,"date").filter(r=>r.id&&r.sport==="cycling").map(r=>[r.id,r])).values()].map(r=>({...r,hr:finite(r.avg_hr,35,230),minutes:finite(r.duration_min,1,600),km:finite(r.distance_km,.1,1000)}));const valid=candidates.filter(r=>r.hr!==null&&r.minutes!==null&&r.km!==null);return {sessions:candidates.length,withHr:candidates.filter(r=>r.hr!==null).length,withDistance:valid.length,minutes:valid.length?valid.reduce((a,b)=>a+b.minutes,0):null,km:valid.length?valid.reduce((a,b)=>a+b.km,0):null,rows:[...valid].sort((a,b)=>b.date.localeCompare(a.date)).slice(0,20).map(r=>({...r,speed:r.km/(r.minutes/60)}))};}
+
+/** Recovery and workload side by side, anchored to today's Amsterdam date.
+ * An absent day is not a rest day or a zero-valued sensor reading.
+ */
+export function recoveryTrainingReview(recovery,workouts,end){
+ const start=shiftDay(end,-13),rows=[];
+ for(let day=start;day<=end;day=shiftDay(day,1)){
+  const measurements=recovery.filter(r=>r.calendar_date===day);
+  const dailyMetric=(key,min,max)=>{
+   const values=[...new Set(measurements.map(r=>finite(r[key],min,max)).filter(v=>v!==null))];
+   return values.length===1?values[0]:null;
+  };
+  const load=measuredLoad(workouts.filter(w=>w.date===day));
+  rows.push({date:day,hrv:dailyMetric("hrv_ms",1,300),sleep:dailyMetric("sleep_minutes",1,1440),resting:dailyMetric("resting_hr_bpm",25,120),...load});
+ }
+ const period=(days)=>{
+  const metric=key=>{const values=days.map(d=>d[key]).filter(v=>v!==null);return {count:values.length,mean:mean(values)};};
+  return {start:days[0].date,end:days.at(-1).date,hrv:metric("hrv"),sleep:metric("sleep"),resting:metric("resting"),load:measuredLoad(workouts.filter(w=>w.date>=days[0].date&&w.date<=days.at(-1).date))};
+ };
+ const previous=period(rows.slice(0,7)),recent=period(rows.slice(7));
+ const delta=key=>recent[key].count===7&&previous[key].count===7?recent[key].mean-previous[key].mean:null;
+ return {rows,previous,recent,deltas:{hrv:delta("hrv"),sleep:delta("sleep"),resting:delta("resting")}};
+}
