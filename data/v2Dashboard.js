@@ -1,5 +1,5 @@
 import {recoveryEvidence,measuredLoad,loadWindows,monthlyProgress,cyclingEvidence,recoveryTrainingReview} from "./recoveryLoadEvidence.js";
-import {zoneRows,zoneForSport} from "./zoneProfile.js";
+import {zoneRows,zoneForSport,thresholdSettingHistory} from "./zoneProfile.js";
 import {recognizeSourceWorkout} from "./sourceClassification.js";
 import {amsterdamDay,shiftDay,num,mean,between,dailySeries,summary,volumeBins,lastMeasurement,exactCrossSourceDuplicates,classifyV2Workout,v2SourceQuality,fitCoverageSummary} from "./v2Helpers.js";
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -126,7 +126,10 @@ export function createV2({getUser,go,analysis,openWorkout}){
   if(!owner||qualityState!=="ready"){target.innerHTML='<p class="v2-subtle" role="status">'+esc(msg(owner?qualityState:"idle"))+'</p>';return;}
   const reference=personalThresholds.find(r=>r.sport==="running");
   const personal=panel("Persoonlijke drempel · hardlopen",reference?grid(card("Voorkeursreferentie LT2",fmt(reference.lthr_bpm)+" bpm")+card("Bron",reference.source==="user_reported_lab"?"Labtest (door gebruiker gemeld)":"Handmatig ingesteld"))+'<p class="v2-subtle">Testdatum: '+esc(reference.measured_on||"Niet opgegeven")+' · Lab-drempeltempo: '+esc(reference.threshold_pace_sec_km?Math.floor(reference.threshold_pace_sec_km/60)+":"+String(reference.threshold_pace_sec_km%60).padStart(2,"0")+"/km":"Niet opgegeven")+'. Deze persoonlijke referentie heeft voorrang op broninstellingen bij toekomstige analyses. Huidige berekeningen en zones blijven ongewijzigd.</p>':'<p class="v2-subtle">Geen persoonlijke drempelreferentie opgeslagen.</p>');
-  if(zoneSnapshot?.status!=="complete"){target.innerHTML=personal+'<p class="v2-subtle">Geen bevestigde Garmin-zone-instellingen beschikbaar.</p>';return;}
+  const settings=thresholdSettingHistory(thresholdObservations);
+  const paceText=n=>Math.floor(Math.round(n)/60)+":"+String(Math.round(n)%60).padStart(2,"0")+"/km";
+  const historyPanel=panel("Intervals.icu · historische drempelinstellingen",'<p class="v2-subtle">'+settings.observations+' bronwaarnemingen op '+settings.days.length+' datums · '+settings.conflictDays+' datums met verschillende instellingen. Dit zijn instellingen, geen fysiologische drempeltests; de persoonlijke labreferentie blijft leidend.</p>'+table([...settings.days].reverse(),[["Datum",r=>date(r.date)],["LTHR",r=>r.hr.length?r.hr.join(" / ")+" bpm":"—"],["Drempeltempo",r=>r.pace.length?r.pace.map(paceText).join(" / "):"—"],["Waarnemingen",r=>r.observations],["Bewijs",r=>r.hr.length>1||r.pace.length>1?"Meerdere instellingen":"Broninstelling"]]));
+  if(zoneSnapshot?.status!=="complete"){target.innerHTML=personal+'<p class="v2-subtle">Geen bevestigde Garmin-zone-instellingen beschikbaar.</p>'+historyPanel;return;}
   const stamp=new Date(zoneSnapshot.fetched_at).toLocaleString("nl-NL",{timeZone:"Europe/Amsterdam"});
   target.innerHTML=personal+'<p class="v2-subtle">Garmin-instellingen · '+esc(stamp)+' · alleen-lezen. De drempelhartslag is een configuratiewaarde, geen bewijs van een actuele fysiologische LT2. Bestaande analyses en zonecriteria zijn niet gewijzigd.</p>'
    +[["Hardlopen","running"],["Fietsen","cycling"]].map(([label,sport])=>{
@@ -134,7 +137,7 @@ export function createV2({getUser,go,analysis,openWorkout}){
     return panel(label,z?grid(card("Max HF",fmt(z.max_hr_used)+" bpm")+card("Rust HF",fmt(z.resting_hr_used)+" bpm")+card("LTHR ingesteld",fmt(z.lactate_threshold_hr_used)+" bpm"))+'<p class="v2-subtle">'+esc(z.sport==="DEFAULT"?"Standaardprofiel gebruikt; geen apart loopprofiel.":"Sportspecifiek profiel.")+' Methode: '+esc(z.training_method||"—")+'</p>'+table(zoneRows(z),[["Zone",r=>"Z"+r.zone],["Hartslag",r=>r.upper===null?r.lower+"+ bpm":r.lower+"–"+r.upper+" bpm"]]):'<p class="v2-subtle">Geen bruikbaar profiel.</p>');
    }).join("")
    +panel("Historie van instellingen",'<p class="v2-subtle">Werkelijke waarnemingen vanaf de eerste import; geen terugberekende lactaatdrempeltests.</p>'+table(zoneHistory.flatMap(r=>(r.zones||[]).map(z=>({...z,date:r.observed_on}))),[["Datum",r=>date(r.date)],["Profiel",r=>r.sport],["LTHR ingesteld",r=>fmt(r.lactate_threshold_hr_used)],["Zonegrenzen",r=>(r.zone_floors||[]).join(" / ")]]))
-   +panel("Intervals.icu · historische drempelinstellingen",'<p class="v2-subtle">Waarden opgeslagen bij activiteiten, geen bevestigde Garmin-drempeltests. Meerdere instellingen kunnen op dezelfde datum voorkomen; actuele Garmin-instellingen blijven afzonderlijk.</p>'+table(thresholdObservations.filter(r=>r.sport==="running"),[["Activiteitsdatum",r=>date(r.date)],["LTHR",r=>fmt(r.lthr_bpm)+" bpm"],["Drempeltempo",r=>num(r.threshold_pace_sec_km)>0?Math.floor(Number(r.threshold_pace_sec_km)/60)+":"+String(Number(r.threshold_pace_sec_km)%60).padStart(2,"0")+"/km":"—"]]));
+   +historyPanel;
  }
  function qualityPage(){
   const target=el("v2SourceQualityContent");if(!target)return;
