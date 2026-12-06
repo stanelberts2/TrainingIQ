@@ -1276,9 +1276,11 @@ function intensityStats(sessions, kind) {
   const distanceMeters = rows.reduce((sum, row) => sum + numberOrZero(row.distanceMeters), 0);
   const paceValues = paceRows.map((row) => row.paceSecPerKm);
   const avgPace = weightedPaceFromRows(paceRows);
-  const firstPace = paceValues[0] || 0;
-  const lastPace = paceValues[paceValues.length - 1] || 0;
-  const decaySeconds = firstPace && lastPace ? lastPace - firstPace : 0;
+  const sessionDecays = sessions.flatMap(session => {
+    const p=(session.metrics.rows||[]).map(row=>row.paceSecPerKm).filter(v=>Number.isFinite(v)&&v>0);
+    return p.length>=2?[p.at(-1)-p[0]]:[];
+  });
+  const decaySeconds = sessionDecays.length ? sessionDecays.reduce((n,v)=>n+v,0)/sessionDecays.length : null;
   const paceSpread = paceValues.length ? Math.max(...paceValues) - Math.min(...paceValues) : 0;
   const variationPct = avgPace ? (standardDeviation(paceValues) / avgPace) * 100 : 0;
 
@@ -1314,10 +1316,10 @@ function renderIntensityProgressCards(kind, currentStats, previousStats, best) {
   const verdict = intensityProgressVerdict(kind, currentStats, previousStats);
   const decayLabel = kind === "vo2" ? "Verval" : "Stabiliteit";
   const decayValue = kind === "vo2"
-    ? (currentStats.decaySeconds ? formatSignedPace(currentStats.decaySeconds) : "-")
+    ? (currentStats.decaySeconds !== null ? formatSignedPace(currentStats.decaySeconds) : "-")
     : (currentStats.variationPct ? `${currentStats.variationPct.toFixed(1)}%` : "-");
   const decayDelta = kind === "vo2"
-    ? formatSignedPace(currentStats.decaySeconds - previousStats.decaySeconds)
+    ? (currentStats.decaySeconds!==null&&previousStats.decaySeconds!==null?formatSignedPace(currentStats.decaySeconds - previousStats.decaySeconds):"Onvoldoende werkblokken")
     : previousStats.variationPct ? `${(currentStats.variationPct - previousStats.variationPct).toFixed(1)} pt versus vorige periode` : "Geen vorige periode";
 
   return `
@@ -1352,39 +1354,11 @@ function renderIntensityProgressCards(kind, currentStats, previousStats, best) {
 }
 
 function intensityProgressVerdict(kind, currentStats, previousStats) {
-  const config = INTENSITY_ANALYSIS_RULES[kind];
-  if (!currentStats.count) {
-    return { tone: "is-neutral", title: "Nog geen data", detail: "Deze periode heeft nog geen werkblokken die meetellen." };
-  }
-  if (!previousStats.count || !previousStats.avgPace) {
-    return { tone: "is-neutral", title: "Nieuwe baseline", detail: "Nog geen vorige periode voor een eerlijke vergelijking." };
-  }
-
-  const paceDelta = currentStats.avgPace && previousStats.avgPace ? currentStats.avgPace - previousStats.avgPace : 0;
-  const decayDelta = Math.abs(currentStats.decaySeconds || 0) - Math.abs(previousStats.decaySeconds || 0);
-  const stableOrBetterDecay = decayDelta <= config.progressDecaySec;
-  const better = paceDelta <= -config.progressPaceSec && stableOrBetterDecay;
-  const worse = paceDelta >= config.progressPaceSec && decayDelta > config.progressDecaySec;
-
-  if (better) {
-    return {
-      tone: "is-good",
-      title: "Progressie zichtbaar",
-      detail: `Werkblokken zijn minimaal ${config.progressPaceSec} sec/km sneller zonder duidelijk slechter verval.`,
-    };
-  }
-  if (worse) {
-    return {
-      tone: "is-warning",
-      title: "Zwaarder of minder strak",
-      detail: "Werkpace is langzamer en de blokkwaliteit lijkt minder stabiel dan de vorige periode.",
-    };
-  }
-  return {
-    tone: "is-neutral",
-    title: "Stabiel",
-    detail: `Nog geen duidelijke sprong volgens je drempel van ${config.progressPaceSec} sec/km.`,
-  };
+  if (!currentStats.count || !currentStats.avgPace) return { tone:"is-neutral",title:"Nog geen data",detail:"Geen bruikbare werkpace in deze periode." };
+  if (!previousStats.count || !previousStats.avgPace) return { tone:"is-neutral",title:"Nieuwe baseline",detail:"Nog geen eerdere bruikbare periode." };
+  // Family-level periods can mix workouts of different distance, rest and intensity.
+  // Show observations rather than converting those mixed averages into a fitness claim.
+  return { tone:"is-neutral",title:"Periodeverschil",detail:"Verschillende intervalstructuren kunnen meetellen. Gebruik de vergelijking in een individuele workout voor gelijksoortige sessies; dit is geen bewezen fitnessverandering." };
 }
 
 function renderIntensityReferenceCard(kind, currentStats, sessions) {
@@ -10512,7 +10486,7 @@ function coachIntensityAnswer(kind) {
       duration: formatDuration(Math.round(stats.durationMin)),
       reps: `${stats.usableRows}/${session.metrics.reps || stats.usableRows}`,
       drift: kind === "vo2"
-        ? (stats.decaySeconds ? formatSignedPace(stats.decaySeconds) : "-")
+        ? (stats.decaySeconds !== null ? formatSignedPace(stats.decaySeconds) : "-")
         : (stats.variationPct ? `${stats.variationPct.toFixed(1)}%` : "-"),
     };
   });
