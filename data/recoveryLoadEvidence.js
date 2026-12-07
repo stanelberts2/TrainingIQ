@@ -36,6 +36,26 @@ export function monthlyProgress(rows,end,months=3){
 }
 export function cyclingEvidence(rows,end){const candidates=[...new Map(between(rows,shiftDay(end,-89),end,"date").filter(r=>r.id&&r.sport==="cycling").map(r=>[r.id,r])).values()].map(r=>({...r,hr:finite(r.avg_hr,35,230),minutes:finite(r.duration_min,1,600),km:finite(r.distance_km,.1,1000)}));const valid=candidates.filter(r=>r.hr!==null&&r.minutes!==null&&r.km!==null);return {sessions:candidates.length,withHr:candidates.filter(r=>r.hr!==null).length,withDistance:valid.length,minutes:valid.length?valid.reduce((a,b)=>a+b.minutes,0):null,km:valid.length?valid.reduce((a,b)=>a+b.km,0):null,rows:[...valid].sort((a,b)=>b.date.localeCompare(a.date)).slice(0,20).map(r=>({...r,speed:r.km/(r.minutes/60)}))};}
 
+// Descriptive ride history: no inferred watts, device equivalence or fitness trend.
+export function cyclingPowerHistory(rows, start, end) {
+ const rides = new Map();
+ for (const row of between(rows, start, end, "date")) {
+  if (!row.id || row.sport !== "cycling") continue;
+  const watts = row.strava_avg_watts;
+  const measured = row.strava_device_watts === true && typeof watts === "number" && Number.isFinite(watts) && watts > 0;
+  const context = row.strava_trainer === true || row.strava_sport_type === "VirtualRide" ? "Indoor"
+   : row.strava_trainer === false && row.strava_sport_type === "Ride" ? "Buiten" : "Onbekend";
+  const ride = rides.get(row.id) || {observations: new Map()};
+  if (measured) ride.observations.set(JSON.stringify([row.date, watts, context]), {
+   date: row.date, title: row.title, watts, context
+  });
+  rides.set(row.id, ride);
+ }
+ const history = [...rides.values()].filter(r => r.observations.size === 1)
+  .map(r => r.observations.values().next().value).sort((a,b) => b.date.localeCompare(a.date));
+ return {sessions: rides.size, measured: history.length, rows: history.slice(0,20)};
+}
+
 /** Recovery and workload side by side, anchored to today's Amsterdam date.
  * An absent day is not a rest day or a zero-valued sensor reading.
  */

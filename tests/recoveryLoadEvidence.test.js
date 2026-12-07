@@ -1,3 +1,4 @@
+import {cyclingPowerHistory} from "../data/recoveryLoadEvidence.js";
 import test from "node:test";import assert from "node:assert/strict";import {recoveryEvidence,measuredLoad,loadWindows,monthlyProgress,cyclingEvidence,recoveryTrainingReview} from "../data/recoveryLoadEvidence.js";
 test("baseline excludes latest date and invalid readings",()=>{const rows=Array.from({length:14},(_,i)=>({calendar_date:"2026-11-"+String(i+10).padStart(2,"0"),hrv_ms:60,resting_hr_bpm:50}));rows.push({calendar_date:"2026-12-01",hrv_ms:100});const a=recoveryEvidence(rows,"2026-12-01");assert.equal(a.baseline,60);assert.equal(a.currentHrv,100);assert.equal(a.baselineN,14);assert.equal(recoveryEvidence(rows.slice(0,3),"2026-12-01").baseline,null);});
 test("no missing load treated as zero and duplicate IDs counted once",()=>{const rows=[{id:"a",date:"2026-12-01",intervals_load:30},{id:"a",date:"2026-12-01",intervals_load:30},{id:"b",date:"2026-12-01",intervals_load:null}];assert.deepEqual(measuredLoad(rows),{sessions:2,measured:1,missing:1,observed:30,complete:false});assert.equal(loadWindows(rows,"2026-12-02").weeklyChronic,null);assert.equal(measuredLoad([{id:"a",intervals_load:0}]).observed,0);});
@@ -27,4 +28,23 @@ test("complete week comparisons show observed differences without causal inferen
  const dates=["2026-11-23","2026-11-24","2026-11-25","2026-11-26","2026-11-27","2026-11-28","2026-11-29","2026-11-30","2026-12-01","2026-12-02","2026-12-03","2026-12-04","2026-12-05","2026-12-06"];
  const r=dates.map((calendar_date,i)=>({calendar_date,hrv_ms:i<7?60:65,sleep_minutes:420,resting_hr_bpm:50}));
  const x=recoveryTrainingReview(r,[],"2026-12-06");assert.equal(x.deltas.hrv,5);assert.equal(x.deltas.sleep,0);assert.equal(x.recent.load.observed,null);
+});
+
+test("cycling power shows only device-measured summaries and does not infer a trend", () => {
+ const measured={id:"trainer",date:"2026-12-06",sport:"cycling",title:"Trainer",
+  strava_avg_watts:193,strava_device_watts:true,strava_sport_type:"VirtualRide"};
+ const outdoor={...measured,id:"road",strava_avg_watts:210,strava_sport_type:"Ride",strava_trainer:false};
+ const result=cyclingPowerHistory([measured,{...measured},outdoor,
+  {...measured,id:"estimate",strava_device_watts:false},
+  {...measured,id:"unknown",strava_device_watts:"true"},
+  {...measured,id:"bad",strava_avg_watts:"250"},
+  {...measured,id:"zero",strava_avg_watts:0},
+  {...measured,id:"future",date:"2026-12-08"},
+  {...measured,id:"old",date:"2026-11-29"},
+  {...measured,id:"run",sport:"running"}],"2026-11-30","2026-12-07");
+ assert.equal(result.sessions,6);
+ assert.equal(result.measured,2);
+ assert.deepEqual(result.rows.map(r=>[r.context,r.watts]),[["Indoor",193],["Buiten",210]]);
+ assert.deepEqual(cyclingPowerHistory([measured,{...measured,strava_avg_watts:200}],"2026-11-30","2026-12-07"),
+  {sessions:1,measured:0,rows:[]});
 });
