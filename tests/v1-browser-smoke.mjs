@@ -3,8 +3,9 @@ import {chromium} from "playwright";
 const mock = `
 const owner="11111111-1111-1111-1111-111111111111";
 let user={id:owner,email:"fixture@example.invalid"}, next=1;
+const today=new Intl.DateTimeFormat("sv-SE",{timeZone:"Europe/Amsterdam"}).format(new Date());
 const tables={
- workouts:[{id:"fixture-run",user_id:owner,source:"strava",external_id:"123",date:"2026-11-30",sport:"running",title:"Easy run fixture",workout_type:"z2",duration_min:40,distance_km:7,avg_hr:145,max_hr:149,notes:"Strava description",raw_payload:{},workout_laps:[],workout_segments:[]},{id:"fixture-hyrox",user_id:owner,source:"manual",date:"2026-11-29",sport:"hyrox",title:"HYROX training fixture",workout_type:"hyrox",duration_min:40,distance_km:0,raw_payload:{},workout_laps:[],workout_segments:[{id:"synthetic-station",segment_type:"sled_push",duration_seconds:60,distance_meters:50,weight_kg:100}]}],
+ workouts:[{id:"power-fixture",user_id:owner,date:today,sport:"cycling",source:"strava",title:"Synthetic trainer ride",duration_min:45,raw_payload:{strava_activity:{device_watts:true,average_watts:193,sport_type:"VirtualRide"}},workout_laps:[],workout_segments:[]},{id:"estimated-fixture",user_id:owner,date:today,sport:"cycling",source:"strava",title:"Synthetic estimate ride",raw_payload:{strava_activity:{device_watts:false,average_watts:250}},workout_laps:[],workout_segments:[]},{id:"fixture-run",user_id:owner,source:"strava",external_id:"123",date:"2026-11-30",sport:"running",title:"Easy run fixture",workout_type:"z2",duration_min:40,distance_km:7,avg_hr:145,max_hr:149,notes:"Strava description",raw_payload:{},workout_laps:[],workout_segments:[]},{id:"fixture-hyrox",user_id:owner,source:"manual",date:"2026-11-29",sport:"hyrox",title:"HYROX training fixture",workout_type:"hyrox",duration_min:40,distance_km:0,raw_payload:{},workout_laps:[],workout_segments:[{id:"synthetic-station",segment_type:"sled_push",duration_seconds:60,distance_meters:50,weight_kg:100}]}],
  garmin_recovery_overview:[{user_id:owner,calendar_date:"2026-11-22",last_synced_at:"2026-11-22T08:00:00Z",hrv_ms:61,hrv_weekly_ms:63,sleep_minutes:419,sleep_score:76,resting_hr_bpm:51,body_battery_max:92,body_battery_latest:55,stress_avg:22},{user_id:owner,calendar_date:"2026-11-21",hrv_ms:62,sleep_minutes:479,sleep_score:80,resting_hr_bpm:52}],
  trainingiq_combined_workouts:[{id:"synthetic-load",user_id:owner,date:new Intl.DateTimeFormat("sv-SE",{timeZone:"Europe/Amsterdam"}).format(new Date()),sport:"running",title:"Synthetic load workout",sources:["intervals_icu"],duration_min:40,distance_km:7,avg_hr:145,intervals_load:30}],
  trainingiq_intervals_threshold_observations:[{user_id:owner,date:"2026-11-29",sport:"running",lthr_bpm:170,threshold_pace_sec_km:260},{user_id:owner,date:"2026-11-29",sport:"running",lthr_bpm:172,threshold_pace_sec_km:255}],
@@ -12,7 +13,7 @@ const tables={
 };
 class Query{
  constructor(table){this.table=table;this.filters=[];this.op="read";this.orders=[];}
- select(){return this;}
+ select(columns=""){this.columns=columns;return this;}
  eq(k,v){this.filters.push(r=>String(r[k])===String(v));return this;}
  gte(k,v){this.filters.push(r=>String(r[k])>=String(v));return this;}
  is(k,v){this.filters.push(r=>v===null?r[k]==null:r[k]===v);return this;}
@@ -40,6 +41,9 @@ class Query{
    if(this.op==="delete")for(const r of data)rows.splice(rows.indexOf(r),1);
    if(this.orders.length)data=[...data].sort((a,b)=>{for(const [k,asc] of this.orders){const n=String(a[k]??"").localeCompare(String(b[k]??""));if(n)return asc?n:-n;}return 0;});
    if(this.bounds)data=data.slice(this.bounds[0],this.bounds[1]+1);
+   if(this.columns?.includes("strava_avg_watts:"))data=data.map(row=>({...row,...Object.fromEntries(this.columns.split(",").filter(c=>c.startsWith("strava_")).map(c=>{
+    const [alias,path]=c.split(":");return [alias,path.split("->").reduce((o,k)=>o?.[k],row)??null];
+   }))}));
    return Promise.resolve({data:this.one?data[0]||null:data,error:this.one&&!this.optional&&!data.length?{message:"No row"}:null}).then(resolve,reject);
   }catch(e){return Promise.reject(e).then(resolve,reject);}
  }
@@ -115,6 +119,11 @@ try{
  await strength.getByRole("button",{name:"Historie en Garmin vernieuwen"}).click();
  await strength.locator("summary").filter({hasText:"Remote update"}).waitFor();
  await nav("trainingLoad");await page.locator("#v2LoadContent .v2-bars").waitFor();await page.getByText("Gemeten trainingsbelasting",{exact:true}).waitFor();await page.getByText("Duurdekking",{exact:true}).waitFor();
+ const cycling=page.locator("article.panel").filter({has:page.getByRole("heading",{name:"Fietsen · gemeten vermogen",exact:true})});
+ await cycling.getByRole("row",{name:/Synthetic trainer ride.*Indoor.*193 W/}).waitFor();
+ assert.equal(await cycling.getByText("1/2",{exact:true}).count(),1);
+ assert.equal(await cycling.getByText("Synthetic estimate ride",{exact:true}).count(),0);
+
  await nav("knowledge");await page.locator("#v1EntryForm").waitFor();await page.locator("[data-v1-tab=knowledge].is-active").waitFor();
  await nav("workouts");
  await page.locator('#workoutList [data-workout-id="fixture-run"]').waitFor();
