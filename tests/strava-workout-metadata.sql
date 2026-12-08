@@ -1,6 +1,10 @@
 \set ON_ERROR_STOP on
 -- Run only in a disposable database. Auth roles were created by the main test fixture.
-create role service_role nologin;
+do $$ begin
+ if not exists (select 1 from pg_roles where rolname='service_role') then
+   create role service_role nologin;
+ end if;
+end $$;
 create table public.workouts (
  id text primary key, user_id uuid not null, source text not null, external_id text not null,
  title text, sport text, workout_type text, raw_payload jsonb, updated_at timestamptz,
@@ -71,5 +75,13 @@ begin
  if has_function_privilege('authenticated','public.trainingiq_apply_strava_workout_metadata(uuid,text)','execute')
  or has_function_privilege('anon','public.trainingiq_apply_strava_workout_metadata(uuid,text)','execute') then
    raise exception 'metadata write helper was exposed';
+ end if;
+ execute 'set local role service_role';
+ update public.trainingiq_provider_activity_snapshot set title='HYROX fixture revised',fetched_at='2026-01-05'
+  where user_id=o and provider='strava' and activity_id='x';
+ execute 'reset role';
+ if not exists (select from public.workouts where id='a' and title='HYROX fixture revised'
+  and sport='hyrox' and raw_payload #>> '{strava_activity,name}'='Afternoon fixture') then
+   raise exception 'subsequent source rename lost metadata provenance';
  end if;
 end $$;
