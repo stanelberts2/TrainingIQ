@@ -1003,11 +1003,15 @@ function renderAnalysis() {
 
 function renderAnalysisTabs() {
   if (!els.analysisTabs) return;
-  els.analysisTabs.innerHTML = ANALYSIS_TABS.map((tab) => `
-    <button type="button" data-analysis-tab="${tab.key}" class="${state.analysisTab === tab.key ? "is-active" : ""}">
-      ${escapeHtml(tab.label)}
-    </button>
-  `).join("");
+  const selected = ANALYSIS_TABS.some((tab) => tab.key === state.analysisTab) ? state.analysisTab : "z2";
+  state.analysisTab = selected;
+  els.analysisTabs.innerHTML = `
+    <label class="analysis-select-label">Analyse
+      <select data-analysis-tab aria-label="Kies analyse">
+        ${ANALYSIS_TABS.map((tab) => `<option value="${tab.key}"${selected === tab.key ? " selected" : ""}>${escapeHtml(tab.label)}</option>`).join("")}
+      </select>
+    </label>
+  `;
 }
 
 function setAnalysisPanelVisibility() {
@@ -2122,20 +2126,16 @@ function renderZ2Analysis() {
 
   els.z2Analysis.innerHTML = `
     <div class="z2-controls" aria-label="Z2 analyse filters">
-      <div class="segmented-control" role="tablist" aria-label="Z2 categorie">
-        ${Z2_TABS.map((tab) => `
-          <button type="button" data-z2-tab="${tab.key}" class="${tab.key === selectedGroup.key ? "is-active" : ""}">
-            ${tab.label}
-          </button>
-        `).join("")}
-      </div>
-      <div class="segmented-control" aria-label="Periode">
-        ${Z2_PERIODS.map((months) => `
-          <button type="button" data-z2-period="${months}" class="${months === state.z2PeriodMonths ? "is-active" : ""}">
-            ${months === 1 ? "1 maand" : `${months} maanden`}
-          </button>
-        `).join("")}
-      </div>
+      <label class="analysis-select-label">Training
+        <select data-z2-tab aria-label="Z2 trainingstype">
+          ${Z2_TABS.map((tab) => `<option value="${tab.key}"${tab.key === selectedGroup.key ? " selected" : ""}>${escapeHtml(tab.label)}</option>`).join("")}
+        </select>
+      </label>
+      <label class="analysis-select-label">Periode
+        <select data-z2-period aria-label="Z2 periode">
+          ${Z2_PERIODS.map((months) => `<option value="${months}"${months === state.z2PeriodMonths ? " selected" : ""}>${months === 1 ? "1 maand" : `${months} maanden`}</option>`).join("")}
+        </select>
+      </label>
       <div class="z2-metric-toggles" aria-label="Grafiek informatie">
         ${Z2_METRIC_TOGGLES.map((toggle) => `
           <label>
@@ -11777,14 +11777,26 @@ function bindEvents() {
     render();
   });
 
-  els.analysisTabs?.addEventListener("click", (event) => {
-    const button = event.target.closest("[data-analysis-tab]");
-    if (!button) return;
-    state.analysisTab = button.dataset.analysisTab;
+  els.analysisTabs?.addEventListener("change", (event) => {
+    const select = event.target.closest("[data-analysis-tab]");
+    if (!select) return;
+    state.analysisTab = select.value;
     renderAnalysis();
   });
 
   els.z2Analysis.addEventListener("change", (event) => {
+    const groupSelect = event.target.closest("[data-z2-tab]");
+    if (groupSelect) {
+      state.z2AnalysisTab = groupSelect.value;
+      renderZ2Analysis();
+      return;
+    }
+    const periodSelect = event.target.closest("[data-z2-period]");
+    if (periodSelect) {
+      state.z2PeriodMonths = Number(periodSelect.value) || 3;
+      renderZ2Analysis();
+      return;
+    }
     const reference = event.target.closest("[data-z2-reference]");
     if (reference) {
       state.selectedWorkoutId = reference.value;
@@ -11809,20 +11821,6 @@ function bindEvents() {
   els.z2Analysis.addEventListener("focusout", clearZ2ChartTooltip);
 
   els.z2Analysis.addEventListener("click", (event) => {
-    const tabButton = event.target.closest("[data-z2-tab]");
-    if (tabButton) {
-      state.z2AnalysisTab = tabButton.dataset.z2Tab;
-      renderZ2Analysis();
-      return;
-    }
-
-    const periodButton = event.target.closest("[data-z2-period]");
-    if (periodButton) {
-      state.z2PeriodMonths = Number(periodButton.dataset.z2Period) || 3;
-      renderZ2Analysis();
-      return;
-    }
-
     const pageButton = event.target.closest("[data-z2-page]");
     if (pageButton) {
       const [groupKey, page] = pageButton.dataset.z2Page.split(":");
