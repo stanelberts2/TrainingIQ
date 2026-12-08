@@ -3908,3 +3908,8 @@ body{background:radial-gradient(ellipse at 30% 0%,rgba(45,76,108,.15),transparen
 .provider-mark-garmin{background:#101820;color:#00a4e4;border:1px solid #00a4e455}
 .provider-mark-strava{background:#fff1e9;color:#fc4c02;border:1px solid #fc4c0244}
 .provider-mark-intervals{background:#e8eefc;color:#304c90;border:1px solid #304c9044}
+
+.v2-dashboard-recovery-grid{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(320px,1fr);gap:14px;align-items:stretch}
+.v2-dashboard-recovery-grid>.panel{margin:0;min-width:0}
+.v2-dashboard-recovery-grid>.v2-kpi-grid{align-content:stretch}
+@media(max-width:1100px){.v2-dashboard-recovery-grid{grid-template-columns:1fr}}
