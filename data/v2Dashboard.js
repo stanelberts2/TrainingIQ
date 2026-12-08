@@ -157,6 +157,7 @@ function selectIcuChartPoint(svg,index){
   let y;
   if(key==="form")y=formBottom-(Number(value)-minForm)/(maxForm-minForm)*(formBottom-formTop);
   else y=topBottom-Number(value)/maxLoad*(topBottom-top);
+  if(key==="form")dot.setAttribute("fill",Number(value)>5?"#38a7ef":Number(value)<-30?"#ef4444":Number(value)<-10?"#22c55e":"#9ca3af");
   dot.setAttribute("cx",x.toFixed(1));dot.setAttribute("cy",y.toFixed(1));dot.setAttribute("visibility","visible");
  }
 }
@@ -274,7 +275,6 @@ function recovery(){
   window.addEventListener("pageshow",()=>syncOnOpen());
   document.addEventListener("pointermove",e=>{const svg=e.target.closest?.(".v2-icu-chart");if(!svg)return;const rect=svg.getBoundingClientRect();const x=(e.clientX-rect.left)/Math.max(1,rect.width)*1100;const points=JSON.parse(svg.dataset.chartPoints||"[]");const index=Math.round((x-52)/Math.max(1,1100-52-32)*Math.max(1,points.length-1));selectIcuChartPoint(svg,index);});
   document.addEventListener("pointerdown",e=>{const svg=e.target.closest?.(".v2-icu-chart");if(!svg)return;const rect=svg.getBoundingClientRect();const x=(e.clientX-rect.left)/Math.max(1,rect.width)*1100;const points=JSON.parse(svg.dataset.chartPoints||"[]");const index=Math.round((x-52)/Math.max(1,1100-52-32)*Math.max(1,points.length-1));selectIcuChartPoint(svg,index);});
-  document.addEventListener("pointerout",e=>{const svg=e.target.closest?.(".v2-icu-chart");if(!svg||svg.contains(e.relatedTarget))return;const points=JSON.parse(svg.dataset.chartPoints||"[]");selectIcuChartPoint(svg,points.length-1);});
   document.addEventListener("keydown",e=>{const svg=e.target.closest?.(".v2-icu-chart");if(!svg||!["ArrowLeft","ArrowRight"].includes(e.key))return;e.preventDefault();selectIcuChartPoint(svg,Number(svg.dataset.selectedIndex||0)+(e.key==="ArrowRight"?1:-1));});
   document.addEventListener("click",e=>{const b=e.target.closest("[data-v2-refresh],[data-v2-analysis],[data-v2-go],[data-v2-open],[data-v2-export-combined]");if(!b)return;if(b.hasAttribute("data-v2-export-combined"))exportCombined(b);else if(b.hasAttribute("data-v2-refresh"))refresh();else if(b.dataset.v2Analysis)analysis(b.dataset.v2Analysis);else if(b.dataset.v2Go)go(b.dataset.v2Go);else if(b.dataset.v2Open)openWorkout(b.dataset.v2Open);});
   document.addEventListener("change",e=>{if(e.target.id==="v2SourceQualityFilter"){qualityFilter=e.target.value;qualityPage();}else if(e.target.id==="v2RecoveryPeriod"){period=Number(e.target.value);recovery();}else if(e.target.id==="v2Metric"){metric=e.target.value;recovery();}else if(e.target.id==="v2RecoveryDay"){selected=e.target.value;recovery();}else if(e.target.hasAttribute("data-v2-sport-period")){sportPeriod=Number(e.target.value);paint();}});
