@@ -2697,11 +2697,6 @@ function renderZ2Group(group) {
           <span>Gem. HR${latest ? ` · laatste: ${formatDate(latest.date)}` : ""}</span>
         </div>
       </div>
-      ${renderZ2ProgressCards(group, currentStats, previousStats)}
-      ${group.key === "run" ? renderZ2ReferenceComparison() : ""}
-      ${renderZ2TestZoneCard(group.key, currentStats, workouts)}
-      ${renderZ2DataQualityPanel(group.key, sourceWorkouts)}
-      ${renderZ2ErgComparisonPanel(group.key, sourceWorkouts)}
       ${renderZ2VisualSummary(group, workouts, currentStats)}
       ${workouts.length ? `
         <details class="z2-collapsible-list">
@@ -4083,43 +4078,56 @@ function z2HrZoneStatus(avgHr, zone) {
   return "HR binnen Z2";
 }
 
-function renderZ2VisualSummary(group, workouts, currentStats) {
+function renderZ2VisualSummary(group, workouts) {
   if (!workouts.length) return "";
-
-  const yearBackStats = z2YearBackStats(workouts, state.z2PeriodMonths, group.key);
-  const yearBackText = z2YearBackText(group.key, currentStats, yearBackStats);
-  const trendData = z2TrendData(workouts, group.key, state.z2PeriodMonths);
-  const trendChart = renderZ2TrendChart(trendData, group.key);
-  const trendUnit = trendData[0]?.source === "lap" ? "blok(ken)" : "maand(en)";
-
+  const trendData = group.key === "run"
+    ? z2RunWorkoutTrendData(workouts, state.z2PeriodMonths)
+    : z2TrendData(workouts, group.key, state.z2PeriodMonths);
+  const title = group.key === "run" ? "Pace + hartslag per looptraining"
+    : group.key === "bike" ? "Wattage + hartslag"
+      : "/500m + hartslag";
+  const pointLabel = group.key === "run" ? "looptrainingen"
+    : trendData[0]?.source === "lap" ? "blokken" : "periodes";
   return `
-    <div class="z2-visual-grid">
-      <article class="z2-chart-card">
-        <div class="z2-chart-header">
-          <div>
-            <span>${state.z2PeriodMonths === 1 ? "1 maand trend" : `${state.z2PeriodMonths} maanden trend`}</span>
-            <strong>${group.key === "run" ? "Pace + HR" : group.key === "bike" ? "Wattage + HR" : "/500m + HR"}</strong>
-          </div>
-          <small>${trendData.filter((point) => point.count).length} ${trendUnit} met data</small>
-        </div>
-        ${trendChart}
-      </article>
-      <article class="z2-chart-card">
-        <div class="z2-chart-header">
-          <div>
-            <span>Jaar-terug check</span>
-            <strong>${yearBackText.title}</strong>
-          </div>
-          <small>${state.z2PeriodMonths}m nu vs zelfde periode vorig jaar</small>
-        </div>
-        <p class="z2-chart-copy">${yearBackText.body}</p>
-        <div class="z2-year-grid">
-          ${renderZ2YearMetric("Nu", group.key, currentStats)}
-          ${renderZ2YearMetric("Vorig jaar", group.key, yearBackStats)}
-        </div>
-      </article>
-    </div>
+    <article class="z2-chart-card">
+      <div class="z2-chart-header">
+        <div><span>Trainingen binnen geselecteerde periode</span><strong>${title}</strong></div>
+        <small>${trendData.length} ${pointLabel} met data</small>
+      </div>
+      ${renderZ2TrendChart(trendData, group.key)}
+    </article>
   `;
+}
+
+function z2RunWorkoutTrendData(workouts, months = 12) {
+  const anchor = latestWorkoutDate(workouts) || new Date();
+  const end = new Date(anchor);
+  end.setDate(end.getDate() + 1);
+  const start = new Date(end);
+  start.setMonth(start.getMonth() - months);
+  return workouts
+    .filter((workout) => {
+      const date = new Date(workout.date);
+      return date >= start && date < end;
+    })
+    .sort((a, b) => new Date(a.date) - new Date(b.date))
+    .slice(-40)
+    .map((workout) => {
+      const stats = z2StatsForWorkouts([workout]);
+      return {
+        label: formatDate(workout.date),
+        shortLabel: z2CompactDateLabel(workout.date),
+        count: 1,
+        source: "workout",
+        workoutTitle: workout.title,
+        metric: stats.paceSecPerKm,
+        hr: stats.avgHr,
+        load: null,
+        totalLoad: null,
+        volume: stats.durationMin,
+        distance: stats.distanceKm,
+      };
+    });
 }
 
 function z2TrendData(workouts, groupKey, months = 12) {
