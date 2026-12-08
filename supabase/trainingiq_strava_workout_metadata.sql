@@ -44,6 +44,10 @@ begin
     and w.updated_at <= source_fetched_at
     and w.title = coalesce(w.raw_payload->>'trainingiq_strava_synced_title',
                           w.raw_payload #>> '{strava_activity,name}')
+    -- Existing read views infer HYROX from these keywords. Do not feed a
+    -- conflicting rename into that inference for protected classifications.
+    and (new_title !~* '(\mhyrox\M|\mcompromis(e|ed|ing|sed)\M)'
+      or rule.promote or w.sport = 'hyrox')
     and (w.title is distinct from new_title
          or (rule.promote and w.sport = 'strength' and w.workout_type = 'workout'))
     and w.sport is not distinct from source_row.sport

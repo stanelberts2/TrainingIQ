@@ -68,8 +68,8 @@ begin
  if (select count(*) from public.workouts where
      (id in ('b','f','g') and title='Afternoon fixture' and sport='strength') or
      (id='c' and title='My corrected name' and sport='strength') or
-     (id='d' and title='HYROX fixture' and sport='strength' and workout_type='workout') or
-     (id='e' and title='HYROX fixture' and sport='strength' and workout_type='weighttraining'))<>6 then
+     (id='d' and title='Afternoon fixture' and sport='strength' and workout_type='workout') or
+     (id='e' and title='Afternoon fixture' and sport='strength' and workout_type='weighttraining'))<>6 then
    raise exception 'owner, source, stale snapshot, explicit type or manual override was not preserved';
  end if;
  if has_function_privilege('authenticated','public.trainingiq_apply_strava_workout_metadata(uuid,text)','execute')
