@@ -3948,3 +3948,15 @@ body{background:radial-gradient(ellipse at 30% 0%,rgba(45,76,108,.15),transparen
 .v2-icu-legend i.form{background:#22c55e}
 @media(max-width:900px){.v2-dashboard-recovery-grid>.v2-kpi-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:520px){.v2-dashboard-recovery-grid>.v2-kpi-grid{grid-template-columns:1fr}.v2-icu-summary{justify-content:flex-start;gap:12px}.v2-icu-summary strong{font-size:.92rem}}
+
+/* Dark Intervals.icu fitness chart with a selected-day hover cursor */
+.v2-icu-chart{cursor:crosshair;touch-action:pan-y;outline:none}
+.v2-icu-chart:focus-visible{outline:2px solid rgba(125,211,252,.72);outline-offset:3px;border-radius:8px}
+.v2-icu-crosshair{stroke:#dbeafe;stroke-opacity:.72;stroke-width:1.35;stroke-dasharray:4 3;pointer-events:none}
+.v2-icu-hover-dot{r:4.2;stroke:#0b1220;stroke-width:1.6;pointer-events:none}
+.v2-icu-hover-dot.fitness{fill:#38bdf8}
+.v2-icu-hover-dot.fatigue{fill:#c084fc}
+.v2-icu-hover-dot.form{stroke:#0b1220;stroke-width:1.4}
+.v2-icu-date{margin-right:auto!important}.v2-icu-date strong{font-variant-numeric:tabular-nums}
+.v2-icu-date strong{text-transform:lowercase}
+.v2-icu-chart-wrap{background:transparent}

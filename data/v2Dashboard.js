@@ -96,7 +96,7 @@ function renderIntervalsFitness(rows,today){
  const area=areas.map(s=>"M"+s[0][0].toFixed(1)+","+topBottom+" "+s.map(([a,b])=>"L"+a.toFixed(1)+","+b.toFixed(1)).join(" ")+" L"+s[s.length-1][0].toFixed(1)+","+topBottom+" Z").join(" ");
  const loadTicks=Array.from({length:5},(_,i)=>Math.round(maxLoad*i/4));
  const loadGrid=loadTicks.map(v=>'<line class="v2-icu-grid" x1="'+left+'" y1="'+yLoad(v).toFixed(1)+'" x2="'+(width-right)+'" y2="'+yLoad(v).toFixed(1)+'"/><text class="v2-icu-axis-label" x="'+(left-9)+'" y="'+(yLoad(v)+4).toFixed(1)+'" text-anchor="end">'+v+'</text>').join("");
- const bands=[[Math.max(5,minForm),maxForm,"#e8f4ff"],[Math.max(-10,minForm),Math.min(5,maxForm),"#f1f3f5"],[Math.max(-30,minForm),Math.min(-10,maxForm),"#eaf8ed"],[minForm,Math.min(-30,maxForm),"#ffeded"]].filter(b=>b[1]>b[0]).map(b=>'<rect class="v2-icu-zone" x="'+left+'" y="'+yForm(b[1]).toFixed(1)+'" width="'+(width-left-right)+'" height="'+(yForm(b[0])-yForm(b[1])).toFixed(1)+'" fill="'+b[2]+'"/>').join("");
+ const bands=[[Math.max(5,minForm),maxForm,"#132337"],[Math.max(-10,minForm),Math.min(5,maxForm),"#171d27"],[Math.max(-30,minForm),Math.min(-10,maxForm),"#10251d"],[minForm,Math.min(-30,maxForm),"#28191d"]].filter(b=>b[1]>b[0]).map(b=>'<rect class="v2-icu-zone" x="'+left+'" y="'+yForm(b[1]).toFixed(1)+'" width="'+(width-left-right)+'" height="'+(yForm(b[0])-yForm(b[1])).toFixed(1)+'" fill="'+b[2]+'"/>').join("");
  const formTicks=formValues.length?[maxForm,5,-10,-30,minForm].filter((v,i,a)=>v>=minForm&&v<=maxForm&&a.indexOf(v)===i):[];
  const formGrid=formTicks.map(v=>'<line class="v2-icu-grid" x1="'+left+'" y1="'+yForm(v).toFixed(1)+'" x2="'+(width-right)+'" y2="'+yForm(v).toFixed(1)+'"/><text class="v2-icu-axis-label" x="'+(left-9)+'" y="'+(yForm(v)+4).toFixed(1)+'" text-anchor="end">'+v+'</text>').join("");
  const start=points[0].date,end=points[n-1].date,monthTicks=[];
@@ -111,14 +111,55 @@ function renderIntervalsFitness(rows,today){
  const formLines=points.slice(1).map((p,i)=>{const a=points[i];if(a.form===null||p.form===null)return "";return `<path d="M${x(i).toFixed(1)},${yForm(a.form).toFixed(1)} L${x(i+1).toFixed(1)},${yForm(p.form).toFixed(1)}" fill="none" stroke="${zoneColor((a.form+p.form)/2)}" stroke-width="2.2" stroke-linecap="round"/>`;}).join("");
  const latestIndex=points.reduce((last,p,i)=>p.fitness!==null||p.fatigue!==null?i:last,-1);
  const latest=points[latestIndex],latestX=x(latestIndex);
- const summary='<div class="v2-icu-summary">'+[["fitness","Conditie",latest.fitness],["fatigue","Vermoeidheid",latest.fatigue],["form","Vorm",latest.form]].map(([kind,label,value])=>'<div class="'+kind+'"><span>'+label+'</span><strong>'+fmt(value,0)+'</strong></div>').join("")+'</div>';
+ const dateLabel=icuHoverDate(latest.date);
+ const summary='<div class="v2-icu-summary"><div class="v2-icu-date"><span>Datum</span><strong data-icu-selected-date>'+esc(dateLabel)+'</strong></div>'+[["fitness","Conditie",latest.fitness],["fatigue","Verm.",latest.fatigue],["form","Vorm",latest.form]].map(([kind,label,value])=>'<div class="'+kind+'"><span>'+label+'</span><strong data-icu-value="'+kind+'">'+fmt(value,0)+'</strong></div>').join("")+'</div>';
  const loadMarks=points.map((p,i)=>p.load===null||p.load<=0?"":'<circle class="v2-icu-load-mark" cx="'+x(i).toFixed(1)+'" cy="'+(topBottom-3)+'" r="2.4"><title>Dagload '+fmt(p.load,0)+'</title></circle>').join("");
  const latestFitness=latest.fitness===null?"":'<circle cx="'+latestX.toFixed(1)+'" cy="'+yLoad(latest.fitness).toFixed(1)+'" r="4" fill="#38bdf8"><title>Conditie '+fmt(latest.fitness,0)+'</title></circle>';
  const latestFatigue=latest.fatigue===null?"":'<circle cx="'+latestX.toFixed(1)+'" cy="'+yLoad(latest.fatigue).toFixed(1)+'" r="4" fill="#a855f7"><title>Vermoeidheid '+fmt(latest.fatigue,0)+'</title></circle>';
- const svg='<div class="v2-icu-chart-wrap"><svg class="v2-icu-chart" viewBox="0 0 '+width+" "+height+'" role="img" aria-label="Intervals.icu conditie, vermoeidheid en vorm over 365 dagen">'+bands+loadGrid+formGrid+xTicks+'<path d="'+area+'" fill="#38bdf8" fill-opacity=".12"/><path d="'+path("fitness")+'" class="v2-icu-fitness-line"/><path d="'+path("fatigue")+'" class="v2-icu-fatigue-line"/>'+loadMarks+formLines+latestFitness+latestFatigue+'<text class="v2-icu-vertical-label" transform="translate(15 '+((top+topBottom)/2)+') rotate(-90)" text-anchor="middle">Trainingsbelasting per dag</text><text class="v2-icu-vertical-label" transform="translate(15 '+((formTop+formBottom)/2)+') rotate(-90)" text-anchor="middle">Vorm</text></svg><div class="v2-icu-legend"><span><i class="load"></i>Dagload</span><span><i class="fitness"></i>Conditie · Intervals.icu</span><span><i class="fatigue"></i>Vermoeidheid · Intervals.icu</span><span><i class="form"></i>Vorm · Intervals.icu</span></div><p class="v2-subtle">Dagwaarden rechtstreeks uit Intervals.icu · laatste meting '+esc(date(latest.date))+'.</p></div>';
+ const pointData=esc(JSON.stringify(points.map(p=>[p.date,p.fitness,p.fatigue,p.form])));
+ const hoverX=latestX.toFixed(1);
+ const hoverFitnessY=latest.fitness===null?topBottom:yLoad(latest.fitness),hoverFatigueY=latest.fatigue===null?topBottom:yLoad(latest.fatigue),hoverFormY=latest.form===null?formBottom:yForm(latest.form);
+ const hoverOverlay='<line class="v2-icu-crosshair" data-icu-crosshair x1="'+hoverX+'" y1="'+top+'" x2="'+hoverX+'" y2="'+formBottom+'"/><circle class="v2-icu-hover-dot fitness" data-icu-dot="fitness" cx="'+hoverX+'" cy="'+hoverFitnessY.toFixed(1)+'" r="4.2"'+(latest.fitness===null?' visibility="hidden"':'')+'/><circle class="v2-icu-hover-dot fatigue" data-icu-dot="fatigue" cx="'+hoverX+'" cy="'+hoverFatigueY.toFixed(1)+'" r="4.2"'+(latest.fatigue===null?' visibility="hidden"':'')+'/><circle class="v2-icu-hover-dot form" data-icu-dot="form" cx="'+hoverX+'" cy="'+hoverFormY.toFixed(1)+'" r="4.2"'+(latest.form===null?' visibility="hidden"':'')+'/>';
+ const svg='<div class="v2-icu-chart-wrap"><svg class="v2-icu-chart" viewBox="0 0 '+width+" "+height+'" role="img" tabindex="0" aria-label="Intervals.icu conditie, vermoeidheid en vorm over 365 dagen. Beweeg over de grafiek of gebruik de pijltjestoetsen voor dagwaarden." data-chart-points="'+pointData+'" data-chart-max-load="'+maxLoad+'" data-chart-form-min="'+minForm+'" data-chart-form-max="'+maxForm+'" data-selected-index="'+latestIndex+'">'+bands+loadGrid+formGrid+xTicks+'<path d="'+area+'" fill="#38bdf8" fill-opacity=".12"/><path d="'+path("fitness")+'" class="v2-icu-fitness-line"/><path d="'+path("fatigue")+'" class="v2-icu-fatigue-line"/>'+loadMarks+formLines+latestFitness+latestFatigue+hoverOverlay+'<text class="v2-icu-vertical-label" transform="translate(15 '+((top+topBottom)/2)+') rotate(-90)" text-anchor="middle">Trainingsbelasting per dag</text><text class="v2-icu-vertical-label" transform="translate(15 '+((formTop+formBottom)/2)+') rotate(-90)" text-anchor="middle">Vorm</text></svg><div class="v2-icu-legend"><span><i class="load"></i>Dagload</span><span><i class="fitness"></i>Conditie · Intervals.icu</span><span><i class="fatigue"></i>Vermoeidheid · Intervals.icu</span><span><i class="form"></i>Vorm · Intervals.icu</span></div><p class="v2-subtle">Hover of focus op de grafiek voor de dagwaarden. Dagwaarden rechtstreeks uit Intervals.icu.</p></div>';
  return summary+svg;
 }
 
+function icuHoverDate(value){
+ const d=new Date(value+"T12:00:00");
+ return d.toLocaleDateString("nl-NL",{weekday:"short",day:"2-digit",month:"short",timeZone:"Europe/Amsterdam"}).replace(/\./g,"").toLowerCase();
+}
+function selectIcuChartPoint(svg,index){
+ let points=[];
+ try{points=JSON.parse(svg.dataset.chartPoints||"[]");}catch{return;}
+ if(!points.length)return;
+ index=Math.max(0,Math.min(points.length-1,Number(index)||0));
+ svg.dataset.selectedIndex=String(index);
+ const [day,fitness,fatigue,form]=points[index];
+ const header=svg.closest(".panel")?.querySelector(".v2-icu-summary");
+ if(header){
+  const dateNode=header.querySelector("[data-icu-selected-date]");
+  if(dateNode)dateNode.textContent=icuHoverDate(day);
+  for(const [key,value] of [["fitness",fitness],["fatigue",fatigue],["form",form]]){
+   const node=header.querySelector('[data-icu-value="'+key+'"]');
+   if(node)node.textContent=fmt(value,0);
+  }
+ }
+ const left=52,right=32,width=1100,top=22,topBottom=216,formTop=244,formBottom=322;
+ const x=left+index/Math.max(1,points.length-1)*(width-left-right);
+ const line=svg.querySelector("[data-icu-crosshair]");
+ if(line){line.setAttribute("x1",x.toFixed(1));line.setAttribute("x2",x.toFixed(1));}
+ const maxLoad=Number(svg.dataset.chartMaxLoad)||70;
+ const minForm=Number(svg.dataset.chartFormMin)||-35,maxForm=Number(svg.dataset.chartFormMax)||15;
+ const values={fitness,fatigue,form};
+ for(const dot of svg.querySelectorAll("[data-icu-dot]")){
+  const key=dot.getAttribute("data-icu-dot"),value=values[key];
+  if(value===null||value===undefined||!Number.isFinite(Number(value))){dot.setAttribute("visibility","hidden");continue;}
+  let y;
+  if(key==="form")y=formBottom-(Number(value)-minForm)/(maxForm-minForm)*(formBottom-formTop);
+  else y=topBottom-Number(value)/maxLoad*(topBottom-top);
+  dot.setAttribute("cx",x.toFixed(1));dot.setAttribute("cy",y.toFixed(1));dot.setAttribute("visibility","visible");
+ }
+}
 function recovery(){
   const target=el("v2RecoveryContent"),dash=el("v2DashboardRecovery");if(!target||!dash)return;const latest=garmin[0],today=amsterdamDay();
   if(!owner||!latest){target.innerHTML=dash.innerHTML='<p class="v2-empty" role="status">'+esc(msg(gs))+'</p>'+syncNote();return;}
@@ -231,6 +272,10 @@ function recovery(){
  function bind(){
   document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")syncOnOpen();});
   window.addEventListener("pageshow",()=>syncOnOpen());
+  document.addEventListener("pointermove",e=>{const svg=e.target.closest?.(".v2-icu-chart");if(!svg)return;const rect=svg.getBoundingClientRect();const x=(e.clientX-rect.left)/Math.max(1,rect.width)*1100;const points=JSON.parse(svg.dataset.chartPoints||"[]");const index=Math.round((x-52)/Math.max(1,1100-52-32)*Math.max(1,points.length-1));selectIcuChartPoint(svg,index);});
+  document.addEventListener("pointerdown",e=>{const svg=e.target.closest?.(".v2-icu-chart");if(!svg)return;const rect=svg.getBoundingClientRect();const x=(e.clientX-rect.left)/Math.max(1,rect.width)*1100;const points=JSON.parse(svg.dataset.chartPoints||"[]");const index=Math.round((x-52)/Math.max(1,1100-52-32)*Math.max(1,points.length-1));selectIcuChartPoint(svg,index);});
+  document.addEventListener("pointerout",e=>{const svg=e.target.closest?.(".v2-icu-chart");if(!svg||svg.contains(e.relatedTarget))return;const points=JSON.parse(svg.dataset.chartPoints||"[]");selectIcuChartPoint(svg,points.length-1);});
+  document.addEventListener("keydown",e=>{const svg=e.target.closest?.(".v2-icu-chart");if(!svg||!["ArrowLeft","ArrowRight"].includes(e.key))return;e.preventDefault();selectIcuChartPoint(svg,Number(svg.dataset.selectedIndex||0)+(e.key==="ArrowRight"?1:-1));});
   document.addEventListener("click",e=>{const b=e.target.closest("[data-v2-refresh],[data-v2-analysis],[data-v2-go],[data-v2-open],[data-v2-export-combined]");if(!b)return;if(b.hasAttribute("data-v2-export-combined"))exportCombined(b);else if(b.hasAttribute("data-v2-refresh"))refresh();else if(b.dataset.v2Analysis)analysis(b.dataset.v2Analysis);else if(b.dataset.v2Go)go(b.dataset.v2Go);else if(b.dataset.v2Open)openWorkout(b.dataset.v2Open);});
   document.addEventListener("change",e=>{if(e.target.id==="v2SourceQualityFilter"){qualityFilter=e.target.value;qualityPage();}else if(e.target.id==="v2RecoveryPeriod"){period=Number(e.target.value);recovery();}else if(e.target.id==="v2Metric"){metric=e.target.value;recovery();}else if(e.target.id==="v2RecoveryDay"){selected=e.target.value;recovery();}else if(e.target.hasAttribute("data-v2-sport-period")){sportPeriod=Number(e.target.value);paint();}});
  }
