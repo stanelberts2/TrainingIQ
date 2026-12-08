@@ -91,8 +91,10 @@ function intervalsFitnessSeries(rows,today,days=365){
 function renderIntervalsFitness(rows,today){
  const points=intervalsFitnessSeries(rows,today,365);
  if(!points.length)return '<p class="v2-empty">Nog geen gemeten Intervals.icu-load beschikbaar.</p>';
- const width=1100,height=430,left=52,right=104,top=28,topBottom=262,formTop=294,formBottom=386,n=points.length;
- const measuredValues=points.flatMap(p=>[p.load,p.fitness,p.fatigue]).filter(v=>v!==null),formValues=points.map(p=>p.form).filter(v=>v!==null);
+ const firstMeasured=points.findIndex(p=>p.load!==null);
+ if(firstMeasured>0)points.splice(0,firstMeasured);
+ const width=1100,height=360,left=52,right=32,top=22,topBottom=216,formTop=244,formBottom=322,n=points.length;
+ const measuredValues=points.flatMap(p=>[p.fitness,p.fatigue]).filter(v=>v!==null),formValues=points.map(p=>p.form).filter(v=>v!==null);
  const maxValue=Math.max(10,...measuredValues);
  const maxLoad=Math.max(20,Math.ceil(maxValue/10)*10);
  const minForm=Math.min(-35,Math.floor(Math.min(...formValues)/5)*5);
@@ -119,8 +121,9 @@ function renderIntervalsFitness(rows,today){
  const zoneColor=v=>v>5?"#38a7ef":v<-30?"#ef4444":v<-10?"#22c55e":"#9ca3af";
  const formLines=points.slice(1).map((p,i)=>{const a=points[i];if(a.form===null||p.form===null)return "";return `<path d="M${x(i).toFixed(1)},${yForm(a.form).toFixed(1)} L${x(i+1).toFixed(1)},${yForm(p.form).toFixed(1)}" fill="none" stroke="${zoneColor((a.form+p.form)/2)}" stroke-width="2.2" stroke-linecap="round"/>`;}).join("");
  const latest=points[n-1],latestX=x(n-1);
- const summary='<div class="v2-icu-summary">'+[["Conditie",latest.fitness],["Vermoeidheid",latest.fatigue],["Vorm",latest.form]].map(([label,value])=>'<div><span>'+label+'</span><strong>'+fmt(value,0)+'</strong></div>').join("")+'</div>';
- const svg='<div class="v2-icu-chart-wrap"><svg class="v2-icu-chart" viewBox="0 0 '+width+" "+height+'" role="img" aria-label="Intervals.icu conditie, vermoeidheid en vorm over 365 dagen">'+bands+loadGrid+formGrid+xTicks+'<path d="'+area+'" fill="#38bdf8" fill-opacity=".12"/><path d="'+path("fitness")+'" class="v2-icu-fitness-line"/><path d="'+path("load")+'" class="v2-icu-load-line"/>'+formLines+'<circle cx="'+latestX.toFixed(1)+'" cy="'+yLoad(latest.fitness).toFixed(1)+'" r="4" fill="#38bdf8"><title>Conditie '+fmt(latest.fitness,0)+'</title></circle><circle cx="'+latestX.toFixed(1)+'" cy="'+yLoad(latest.load).toFixed(1)+'" r="3" fill="#a855f7"><title>Dagload '+fmt(latest.load,0)+'</title></circle><text class="v2-icu-vertical-label" transform="translate(15 '+((top+topBottom)/2)+') rotate(-90)" text-anchor="middle">Trainingsbelasting per dag</text><text class="v2-icu-vertical-label" transform="translate(15 '+((formTop+formBottom)/2)+') rotate(-90)" text-anchor="middle">Vorm</text></svg><div class="v2-icu-legend"><span><i class="load"></i>Dagload</span><span><i class="fitness"></i>Conditie · 42 dagen</span><span><i class="form"></i>Vorm · conditie minus vermoeidheid</span></div><p class="v2-subtle">Laatste 365 dagen · gemeten Intervals.icu-load.</p></div>';
+ const summary='<div class="v2-icu-summary">'+[["fitness","Conditie",latest.fitness],["fatigue","Vermoeidheid",latest.fatigue],["form","Vorm",latest.form]].map(([kind,label,value])=>'<div class="'+kind+'"><span>'+label+'</span><strong>'+fmt(value,0)+'</strong></div>').join("")+'</div>';
+ const loadMarks=points.map((p,i)=>p.load===null||p.load<=0?"":'<circle class="v2-icu-load-mark" cx="'+x(i).toFixed(1)+'" cy="'+(topBottom-3)+'" r="2.4"><title>Dagload '+fmt(p.load,0)+'</title></circle>').join("");
+ const svg='<div class="v2-icu-chart-wrap"><svg class="v2-icu-chart" viewBox="0 0 '+width+" "+height+'" role="img" aria-label="Intervals.icu conditie, vermoeidheid en vorm over 365 dagen">'+bands+loadGrid+formGrid+xTicks+'<path d="'+area+'" fill="#38bdf8" fill-opacity=".12"/><path d="'+path("fitness")+'" class="v2-icu-fitness-line"/><path d="'+path("fatigue")+'" class="v2-icu-fatigue-line"/>'+loadMarks+formLines+'<circle cx="'+latestX.toFixed(1)+'" cy="'+yLoad(latest.fitness).toFixed(1)+'" r="4" fill="#38bdf8"><title>Conditie '+fmt(latest.fitness,0)+'</title></circle><circle cx="'+latestX.toFixed(1)+'" cy="'+yLoad(latest.fatigue).toFixed(1)+'" r="4" fill="#a855f7"><title>Vermoeidheid '+fmt(latest.fatigue,0)+'</title></circle><text class="v2-icu-vertical-label" transform="translate(15 '+((top+topBottom)/2)+') rotate(-90)" text-anchor="middle">Trainingsbelasting per dag</text><text class="v2-icu-vertical-label" transform="translate(15 '+((formTop+formBottom)/2)+') rotate(-90)" text-anchor="middle">Vorm</text></svg><div class="v2-icu-legend"><span><i class="load"></i>Dagload</span><span><i class="fitness"></i>Conditie · 42 dagen</span><span><i class="fatigue"></i>Vermoeidheid · 7 dagen</span><span><i class="form"></i>Vorm</span></div><p class="v2-subtle">Beschikbare periode tot maximaal 365 dagen · gemeten Intervals.icu-load.</p></div>';
  return summary+svg;
 }
 
