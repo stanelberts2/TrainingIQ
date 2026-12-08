@@ -30,6 +30,13 @@ Deno.serve(async (req) => {
     const activities = await fetchIntervalsActivities(athleteId, csvHeaders, days);
     const summaries = activities.slice(0, maxActivities).map(summarizeIntervalsActivity);
     const supabase = createServiceClient();
+    let wellness = { status: "unavailable", checked: 0, upserted: 0 };
+    try {
+      wellness = await syncIntervalsWellness(supabase, user.id, athleteId, csvHeaders);
+    } catch (error) {
+      wellness = { status: "error", checked: 0, upserted: 0 };
+      console.error("Intervals.icu wellness sync failed:", error instanceof Error ? error.message : "unknown error");
+    }
     const oldest = new Date();
     oldest.setDate(oldest.getDate() - days - 2);
 
@@ -113,6 +120,7 @@ Deno.serve(async (req) => {
       matched,
       updated,
       days,
+      wellness,
       preview: previews.slice(0, 12),
     }, 200, req);
   } catch (error) {
@@ -140,6 +148,86 @@ function dateRangeQuery(days: number) {
   const oldest = new Date(newest);
   oldest.setDate(oldest.getDate() - days);
   return `?oldest=${oldest.toISOString().slice(0, 10)}&newest=${newest.toISOString().slice(0, 10)}`;
+}
+
+function amsterdamDate(now = new Date()) {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Europe/Amsterdam",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(now);
+  const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+  return `${values.year}-${values.month}-${values.day}`;
+}
+
+function shiftIsoDate(day: string, offset: number) {
+  const date = new Date(`${day}T12:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + offset);
+  return date.toISOString().slice(0, 10);
+}
+
+function normalizedWellnessField(value: string) {
+  return String(value || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
+function wellnessValue(row: Record<string, string>, ...names: string[]) {
+  const wanted = new Set(names.map(normalizedWellnessField));
+  const entry = Object.entries(row).find(([key]) => wanted.has(normalizedWellnessField(key)));
+  return entry ? entry[1] : null;
+}
+
+function wellnessNumber(value: unknown): number | null {
+  if (value === null || value === undefined || String(value).trim() === "") return null;
+  const parsed = Number(String(value).trim().replace(",", "."));
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function wellnessDate(row: Record<string, string>) {
+  const value = String(wellnessValue(row, "id", "date", "day") || "").trim();
+  return value.match(/\d{4}-\d{2}-\d{2}/)?.[0] || "";
+}
+
+async function syncIntervalsWellness(supabase: any, userId: string, athleteId: string, headers: Record<string, string>) {
+  const newest = amsterdamDate();
+  const oldest = shiftIsoDate(newest, -364);
+  const params = new URLSearchParams({
+    oldest,
+    newest,
+    cols: "ctl,atl,rampRate,ctlLoad,atlLoad",
+  });
+  const response = await fetch(`${INTERVALS_BASE_URL}/athlete/${encodeURIComponent(athleteId)}/wellness.csv?${params}`, { headers });
+  const text = await response.text();
+  if (!response.ok) throw new Error(text || `Intervals.icu wellness API error ${response.status}`);
+
+  const rows = parseCsv(text);
+  const byDate = new Map<string, Record<string, unknown>>();
+  for (const row of rows) {
+    const date = wellnessDate(row);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
+    const ctl = wellnessNumber(wellnessValue(row, "ctl", "fitness"));
+    const atl = wellnessNumber(wellnessValue(row, "atl", "fatigue"));
+    const form = wellnessNumber(wellnessValue(row, "form", "tsb")) ?? (ctl !== null && atl !== null ? ctl - atl : null);
+    byDate.set(date, {
+      user_id: userId,
+      date,
+      ctl,
+      atl,
+      form,
+      ramp_rate: wellnessNumber(wellnessValue(row, "rampRate", "ramp_rate")),
+      ctl_load: wellnessNumber(wellnessValue(row, "ctlLoad", "ctl_load")),
+      atl_load: wellnessNumber(wellnessValue(row, "atlLoad", "atl_load")),
+      fetched_at: new Date().toISOString(),
+    });
+  }
+
+  const records = [...byDate.values()];
+  if (!records.length) return { status: "empty", checked: rows.length, upserted: 0, oldest, newest };
+  const { error } = await supabase
+    .from("intervals_icu_fitness_daily")
+    .upsert(records, { onConflict: "user_id,date" });
+  if (error) throw error;
+  return { status: "ok", checked: rows.length, upserted: records.length, oldest, newest };
 }
 
 async function fetchIntervalsActivities(athleteId: string, headers: Record<string, string>, days: number) {

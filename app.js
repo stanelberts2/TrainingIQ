@@ -6,7 +6,7 @@ import { mountWorkoutStructureReview } from "./data/workoutStructureReview.js";
 import {localSyncDay,dailySyncKey,dailySyncDue} from "./data/dailySyncPolicy.js";
 import { filterLogbook, localDateKey } from "./data/v1Helpers.js";
 import { createV1Workspace } from "./data/v1Workspace.js?v=review-2026-12-08";
-import { createV2 } from "./data/v2Dashboard.js?v=intervals-365d-6";
+import { createV2 } from "./data/v2Dashboard.js?v=intervals-wellness-7";
 import { recentCalendarMonths } from "./data/v2Helpers.js";
 import { numberOrZero, sportLabels } from "./data/workoutModel.js";
 import {
@@ -8887,7 +8887,7 @@ async function handleDailySync(options = {}) {
 
     updateStravaStatus(
       `${prefix} klaar.`,
-      `Strava: ${strava.result?.imported || 0} activiteit(en), ${strava.result?.laps || 0} lap(s). Intervals.icu: ${intervals.result?.updated || 0}/${intervals.result?.matched || 0} workout(s) verrijkt met load/summary.`,
+      `Strava: ${strava.result?.imported || 0} activiteit(en), ${strava.result?.laps || 0} lap(s). Intervals.icu: ${intervals.result?.updated || 0}/${intervals.result?.matched || 0} workouts verrijkt; ${intervals.result?.wellness?.upserted || 0} dagelijkse conditiewaarden bijgewerkt.`,
       "ready",
     );
   } catch (error) {
