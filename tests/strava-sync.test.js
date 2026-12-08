@@ -82,3 +82,15 @@ test("Strava upstream error still surfaces as HTTP 400 with its reason", async (
   assert.equal((await response.json()).message, "Strava rejected the request");
   assert.ok(writes.every(({ table }) => table !== "workouts"));
 });
+
+test("explicit HYROX title specializes only generic Strava Workout sport", () => {
+  const activity = {
+    id: 42, name: "HYROX fixture", sport_type: "Workout",
+    start_date_local: "2026-01-01T12:00:00Z", moving_time: 3200,
+  };
+  const map = value => mapStravaActivityToWorkoutRows(value, [], "synthetic-owner", {}).workout;
+  assert.equal(map({...activity, name:"Afternoon fixture"}).sport,"strength");
+  assert.equal(map(activity).sport,"hyrox");
+  assert.equal(map({...activity, sport_type:"WeightTraining"}).sport,"strength");
+  assert.equal(map({...activity, sport_type:"Run"}).sport,"running");
+});
