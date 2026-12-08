@@ -6,7 +6,7 @@ import { mountWorkoutStructureReview } from "./data/workoutStructureReview.js";
 import {localSyncDay,dailySyncKey,dailySyncDue} from "./data/dailySyncPolicy.js";
 import { filterLogbook, localDateKey } from "./data/v1Helpers.js";
 import { createV1Workspace } from "./data/v1Workspace.js?v=review-2026-12-08";
-import { createV2 } from "./data/v2Dashboard.js?v=intervals-365d";
+import { createV2 } from "./data/v2Dashboard.js?v=intervals-365d-2";
 import { recentCalendarMonths } from "./data/v2Helpers.js";
 import { numberOrZero, sportLabels } from "./data/workoutModel.js";
 import {
