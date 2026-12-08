@@ -69,7 +69,12 @@ export function createV2({getUser,go,analysis,openWorkout}){
   if(!owner||!latest){target.innerHTML=dash.innerHTML='<p class="v2-empty" role="status">'+esc(msg(gs))+'</p>'+syncNote();return;}
   const end=latest.calendar_date,start=shiftDay(end,-period+1),range=between(garmin,start,end),stamp=latest.last_synced_at?new Date(latest.last_synced_at).toLocaleString("nl-NL",{timeZone:"Europe/Amsterdam"}):"onbekend";
   const fresh='<div class="v2-provider-status"><span class="v2-provider-mark" aria-hidden="true">G</span><div><strong>Garmin Connect</strong><small>Laatste meting '+esc(date(end))+' · bijgewerkt '+esc(stamp)+(end<today?' · geen meting voor vandaag':'')+'</small></div>'+syncNote()+'</div>';
-  dash.innerHTML=grid(metrics.slice(0,4).map(([k,n,u])=>card(n,val(k,latest[k],u),date(end))).join(""))+fresh;
+  const recoveryCards=grid(metrics.slice(0,4).map(([k,n,u])=>card(n,val(k,latest[k],u),date(end))).join(""));
+  const currentWeek=shiftDay(today,-((new Date(today+"T12:00:00Z").getUTCDay()+6)%7));
+  const loadWeeks=Array.from({length:5},(_,i)=>{const from=shiftDay(currentWeek,(i-4)*7),to=shiftDay(from,6),values=combinedState==="ready"?combined.filter(w=>w.date>=from&&w.date<=to&&num(w.intervals_load)>0):[];return{from,to,total:values.reduce((sum,w)=>sum+num(w.intervals_load),0),count:values.length};});
+  const loadMax=Math.max(1,...loadWeeks.map(w=>w.total));
+  const icuGraph=panel("Intervals.icu · wekelijkse load",combinedState==="ready"?'<div class="v2-bars">'+loadWeeks.map(w=>'<div class="v2-bar-row"><span>'+short(w.from)+'</span><div class="v2-bar-track"><div style="width:'+(100*w.total/loadMax)+'%"></div></div><strong>'+esc(w.count?fmt(w.total):"—")+'</strong><small>'+w.count+' met load</small></div>').join("")+'</div><p class="v2-subtle">Som van de gemeten Intervals.icu-load per week; alleen sessies met load tellen mee.</p>':'<p class="v2-subtle">Intervals.icu-load wordt geladen.</p>');
+  dash.innerHTML='<div class="v2-dashboard-recovery-grid">'+recoveryCards+icuGraph+'</div>'+fresh;
   const chosen=metrics.find(m=>m[0]===metric)||metrics[0];
   const evidence=recoveryEvidence(garmin,end);
   const baselinePanel=panel("Persoonlijke herstelreferentie",grid(card("HRV mediaan",val("",evidence.baseline,"ms"),evidence.baselineN+"/28 eerdere dagen")+card("HRV spreidingsband",evidence.band?fmt(evidence.band[0])+"–"+fmt(evidence.band[1])+" ms":"—","Robuuste spreiding, geen medische norm")+card("Slaap · 7 dagen",duration(evidence.sleepMean),evidence.sleepN+"/7 gemeten dagen")+card("Rusthartslag mediaan",val("",evidence.restingBaseline,"bpm"),evidence.restingN+"/28 eerdere dagen"))+"<p class=\"v2-subtle\">Minimaal 14 eerdere metingen nodig voor een persoonlijke referentie. De actuele dag telt niet mee in de referentie.</p>");
