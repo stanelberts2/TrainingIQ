@@ -69,7 +69,7 @@ function intervalsFitnessSeries(rows,today,days=365){
  const daily=new Map();
  for(const workout of rows){
   const day=String(workout.date||"").slice(0,10),load=num(workout.intervals_load);
-  if(!/^\d{4}-\\d{2}-\\d{2}$/.test(day)||load===null||load<=0)continue;
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(day)||load===null||load<=0)continue;
   daily.set(day,(daily.get(day)||0)+load);
  }
  const dates=[...daily.keys()].sort(),visibleStart=shiftDay(today,-(days-1));
