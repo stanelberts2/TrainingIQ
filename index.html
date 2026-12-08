@@ -44,6 +44,7 @@
             <input id="authPasswordInput" name="password" type="password" autocomplete="current-password" placeholder="Je wachtwoord" required />
           </label>
           <button class="primary-button full-width" type="submit">Inloggen</button>
+          <div id="authStatus" class="import-status auth-status" role="status" aria-live="polite" aria-atomic="true">Na een inlogpoging verschijnt hier de status.</div>
         </form>
 
         <div class="auth-actions">
@@ -59,8 +60,6 @@
           </label>
           <button class="primary-button full-width" id="authUpdatePasswordButton" type="button">Wachtwoord opslaan</button>
         </div>
-
-        <div id="authStatus" class="import-status"></div>
       </div>
     </section>
 
