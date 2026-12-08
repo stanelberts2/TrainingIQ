@@ -16,7 +16,7 @@
     <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="icon" href="./icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="./icon.svg" />
-    <link rel="stylesheet" href="./styles.css?v=pages-release-v2" />
+    <link rel="stylesheet" href="./styles.css?v=review-2026-12-08" />
   </head>
   <body>
     <section class="auth-screen" id="authScreen" aria-label="Inloggen bij TrainIQ">
@@ -562,7 +562,7 @@
         <section class="view" id="data" aria-label="Data">
           <div class="content-grid">
             <article class="panel">
-              <div class="panel-header"><div><p class="panel-label">Garmin Connect · Personal API</p><h2>Garmin-verbinding</h2></div></div>
+              <div class="panel-header"><div><div class="provider-title"><span class="provider-mark provider-mark-garmin" aria-hidden="true">G</span><div><p class="panel-label">Garmin Connect</p><h2>Hersteldata</h2></div></div></div></div>
               <p>Controleer je persoonlijke Garmin-databronnen. Deze test leest uitsluitend gegevens en wijzigt geen trainingen of analyses.</p>
               <button type="button" class="primary-button" id="garminCheckButton">Garmin-verbinding testen</button>
               <p id="garminStatus" role="status">Nog niet getest.</p>
@@ -609,8 +609,8 @@
             <article class="panel">
               <div class="panel-header">
                 <div>
-                  <p class="panel-label">Strava sync</p>
-                  <h2>Activiteiten automatisch importeren</h2>
+                  <div class="provider-title"><span class="provider-mark provider-mark-strava" aria-hidden="true">S</span><div><p class="panel-label">Strava</p><h2>Activiteiten syncen</h2></div></div>
+                  
                 </div>
                 <span class="status-pill" id="stravaStatusBadge">Niet gekoppeld</span>
               </div>
@@ -630,8 +630,8 @@
             <article class="panel">
               <div class="panel-header">
                 <div>
-                  <p class="panel-label">Intervals.icu sync</p>
-                  <h2>Betrouwbare load en intervaldata testen</h2>
+                  <div class="provider-title"><span class="provider-mark provider-mark-intervals" aria-hidden="true">i</span><div><p class="panel-label">Intervals.icu</p><h2>Training- en hersteldata</h2></div></div>
+                  
                 </div>
                 <span class="status-pill" id="intervalsStatusBadge">Niet getest</span>
               </div>
@@ -729,7 +729,7 @@
       </form>
     </aside>
 
-    <script type="module" src="./app.js?v=pages-release-v2"></script>
+    <script type="module" src="./app.js?v=review-2026-12-08"></script>
     <script>
       if ("serviceWorker" in navigator && window.isSecureContext) {
         window.addEventListener("load", () => navigator.serviceWorker.register("./sw.js").catch(error => console.warn("TrainingIQ service worker",error)));
