@@ -64,16 +64,66 @@ export function createV2({getUser,go,analysis,openWorkout}){
  }
  function resetForUser(uid){if(owner===uid)return;owner=uid;token++;syncGeneration++;syncBusy=false;lastAttempt=0;syncState="";garmin=[];workouts=[];combined=[];combinedState="loading";fitCoverage=[];sourceStatus=[];validationRows=[];streamChecks=[];providerStatus=[];providerComparison=[];sampleComparison=[];detailCoverage=[];thresholdObservations=[];unresolvedEvidence=[];personalThresholds=[];webhookAudit=null;zoneHistory=[];zoneSnapshot=null;qualityState="loading";duplicatePairs=[];selected="";gs=ws="idle";paint();if(uid){refresh();syncOnOpen();}}
  const msg=s=>s==="loading"?"Gegevens ophalen…":s==="error"?"Gegevens niet beschikbaar. Probeer opnieuw.":s==="ready"?"Geen gegevens in deze periode.":"Log in om je gegevens te bekijken.";
- function recovery(){
+ 
+function intervalsFitnessSeries(rows,today,days=365){
+ const daily=new Map();
+ for(const workout of rows){
+  const day=String(workout.date||"").slice(0,10),load=num(workout.intervals_load);
+  if(!/^\d{4}-\\d{2}-\\d{2}$/.test(day)||load===null||load<=0)continue;
+  daily.set(day,(daily.get(day)||0)+load);
+ }
+ const dates=[...daily.keys()].sort(),visibleStart=shiftDay(today,-(days-1));
+ if(!dates.length)return[];
+ const calcStart=dates[0]<shiftDay(visibleStart,-180)?dates[0]:shiftDay(visibleStart,-180);
+ let ctl=0,atl=0;const points=[];
+ for(let day=calcStart;day<=today;day=shiftDay(day,1)){
+  const load=daily.get(day)||0,priorCtl=ctl;
+  ctl+=(load-ctl)/42;atl+=(load-atl)/7;
+  if(day>=visibleStart)points.push({date:day,load,fitness:ctl,fatigue:atl,form:priorCtl-atl});
+ }
+ return points;
+}
+function renderIntervalsFitness(rows,today){
+ const points=intervalsFitnessSeries(rows,today,365);
+ if(!points.length)return '<p class="v2-empty">Nog geen gemeten Intervals.icu-load beschikbaar.</p>';
+ const width=1100,height=430,left=52,right=104,top=28,topBottom=262,formTop=294,formBottom=386,n=points.length;
+ const maxValue=Math.max(10,...points.flatMap(p=>[p.load,p.fitness,p.fatigue]));
+ const maxLoad=Math.max(20,Math.ceil(maxValue/10)*10);
+ const minForm=Math.min(-35,Math.floor(Math.min(...points.map(p=>p.form))/5)*5);
+ const maxForm=Math.max(15,Math.ceil(Math.max(...points.map(p=>p.form))/5)*5);
+ const x=i=>left+i/Math.max(1,n-1)*(width-left-right);
+ const yLoad=v=>topBottom-v/maxLoad*(topBottom-top);
+ const yForm=v=>formBottom-(v-minForm)/(maxForm-minForm)*(formBottom-formTop);
+ const path=field=>points.map((p,i)=>(i?"L":"M")+x(i).toFixed(1)+","+yLoad(p[field]).toFixed(1)).join(" ");
+ const area="M"+x(0).toFixed(1)+","+topBottom+" "+points.slice(1).map((p,i)=>"L"+x(i+1).toFixed(1)+","+yLoad(p.fitness).toFixed(1)).join(" ")+" L"+x(n-1).toFixed(1)+","+topBottom+" Z";
+ const loadTicks=Array.from({length:5},(_,i)=>Math.round(maxLoad*i/4));
+ const loadGrid=loadTicks.map(v=>'<line class="v2-icu-grid" x1="'+left+'" y1="'+yLoad(v).toFixed(1)+'" x2="'+(width-right)+'" y2="'+yLoad(v).toFixed(1)+'"/><text class="v2-icu-axis-label" x="'+(left-9)+'" y="'+(yLoad(v)+4).toFixed(1)+'" text-anchor="end">'+v+'</text>').join("");
+ const bands=[[Math.max(5,minForm),maxForm,"#e8f4ff"],[Math.max(-10,minForm),Math.min(5,maxForm),"#f1f3f5"],[Math.max(-30,minForm),Math.min(-10,maxForm),"#eaf8ed"],[minForm,Math.min(-30,maxForm),"#ffeded"]].filter(b=>b[1]>b[0]).map(b=>'<rect class="v2-icu-zone" x="'+left+'" y="'+yForm(b[1]).toFixed(1)+'" width="'+(width-left-right)+'" height="'+(yForm(b[0])-yForm(b[1])).toFixed(1)+'" fill="'+b[2]+'"/>').join("");
+ const formTicks=[maxForm,5,-10,-30,minForm].filter((v,i,a)=>v>=minForm&&v<=maxForm&&a.indexOf(v)===i);
+ const formGrid=formTicks.map(v=>'<line class="v2-icu-grid" x1="'+left+'" y1="'+yForm(v).toFixed(1)+'" x2="'+(width-right)+'" y2="'+yForm(v).toFixed(1)+'"/><text class="v2-icu-axis-label" x="'+(left-9)+'" y="'+(yForm(v)+4).toFixed(1)+'" text-anchor="end">'+v+'</text>').join("");
+ const start=points[0].date,end=points[n-1].date,monthTicks=[];
+ let cursor=Date.UTC(Number(start.slice(0,4)),Number(start.slice(5,7))-1,1);
+ while(cursor<=Date.parse(end+"T12:00:00Z")){
+  const day=new Date(cursor).toISOString().slice(0,10);
+  if(day>=start){const index=Math.max(0,Math.round((Date.parse(day+"T12:00:00Z")-Date.parse(start+"T12:00:00Z"))/86400000));monthTicks.push({index,label:new Date(cursor).toLocaleDateString("nl-NL",{month:"short",timeZone:"Europe/Amsterdam"})});}
+  const dt=new Date(cursor);dt.setUTCMonth(dt.getUTCMonth()+1);cursor=Date.UTC(dt.getUTCFullYear(),dt.getUTCMonth(),1);
+ }
+ const xTicks=monthTicks.map(t=>'<line class="v2-icu-grid v2-icu-grid-vertical" x1="'+x(t.index).toFixed(1)+'" y1="'+top+'" x2="'+x(t.index).toFixed(1)+'" y2="'+formBottom+'"/><text class="v2-icu-axis-label" x="'+x(t.index).toFixed(1)+'" y="'+(formBottom+20)+'" text-anchor="middle">'+esc(t.label)+'</text>').join("");
+ const zoneColor=v=>v>5?"#38a7ef":v<-30?"#ef4444":v<-10?"#22c55e":"#9ca3af";
+ const formLines=points.slice(1).map((p,i)=>'<path d="M'+x(i).toFixed(1)+","+yForm(points[i].form).toFixed(1)+" L"+x(i+1).toFixed(1)+","+yForm(p.form).toFixed(1)+'" fill="none" stroke="'+zoneColor((points[i].form+p.form)/2)+'" stroke-width="2.2" stroke-linecap="round"/>').join("");
+ const latest=points[n-1],latestX=x(n-1);
+ const summary='<div class="v2-icu-summary">'+[["Conditie",latest.fitness],["Vermoeidheid",latest.fatigue],["Vorm",latest.form]].map(([label,value])=>'<div><span>'+label+'</span><strong>'+fmt(value,0)+'</strong></div>').join("")+'</div>';
+ const svg='<div class="v2-icu-chart-wrap"><svg class="v2-icu-chart" viewBox="0 0 '+width+" "+height+'" role="img" aria-label="Intervals.icu conditie, vermoeidheid en vorm over 365 dagen">'+bands+loadGrid+formGrid+xTicks+'<path d="'+area+'" fill="#38bdf8" fill-opacity=".12"/><path d="'+path("fitness")+'" class="v2-icu-fitness-line"/><path d="'+path("load")+'" class="v2-icu-load-line"/>'+formLines+'<circle cx="'+latestX.toFixed(1)+'" cy="'+yLoad(latest.fitness).toFixed(1)+'" r="4" fill="#38bdf8"><title>Conditie '+fmt(latest.fitness,0)+'</title></circle><circle cx="'+latestX.toFixed(1)+'" cy="'+yLoad(latest.load).toFixed(1)+'" r="3" fill="#a855f7"><title>Dagload '+fmt(latest.load,0)+'</title></circle><text class="v2-icu-vertical-label" transform="translate(15 '+((top+topBottom)/2)+') rotate(-90)" text-anchor="middle">Trainingsbelasting per dag</text><text class="v2-icu-vertical-label" transform="translate(15 '+((formTop+formBottom)/2)+') rotate(-90)" text-anchor="middle">Vorm</text></svg><div class="v2-icu-legend"><span><i class="load"></i>Dagload</span><span><i class="fitness"></i>Conditie · 42 dagen</span><span><i class="form"></i>Vorm · conditie minus vermoeidheid</span></div><p class="v2-subtle">365 dagen · op basis van gemeten Intervals.icu-load.</p></div>';
+ return summary+svg;
+}
+
+function recovery(){
   const target=el("v2RecoveryContent"),dash=el("v2DashboardRecovery");if(!target||!dash)return;const latest=garmin[0],today=amsterdamDay();
   if(!owner||!latest){target.innerHTML=dash.innerHTML='<p class="v2-empty" role="status">'+esc(msg(gs))+'</p>'+syncNote();return;}
   const end=latest.calendar_date,start=shiftDay(end,-period+1),range=between(garmin,start,end),stamp=latest.last_synced_at?new Date(latest.last_synced_at).toLocaleString("nl-NL",{timeZone:"Europe/Amsterdam"}):"onbekend";
   const fresh='<div class="v2-provider-status"><span class="v2-provider-mark" aria-hidden="true">G</span><div><strong>Garmin Connect</strong><small>Laatste meting '+esc(date(end))+' · bijgewerkt '+esc(stamp)+(end<today?' · geen meting voor vandaag':'')+'</small></div>'+syncNote()+'</div>';
   const recoveryCards=grid(metrics.slice(0,4).map(([k,n,u])=>card(n,val(k,latest[k],u),date(end))).join(""));
-  const currentWeek=shiftDay(today,-((new Date(today+"T12:00:00Z").getUTCDay()+6)%7));
-  const loadWeeks=Array.from({length:5},(_,i)=>{const from=shiftDay(currentWeek,(i-4)*7),to=shiftDay(from,6),values=combinedState==="ready"?combined.filter(w=>w.date>=from&&w.date<=to&&num(w.intervals_load)>0):[];return{from,to,total:values.reduce((sum,w)=>sum+num(w.intervals_load),0),count:values.length};});
-  const loadMax=Math.max(1,...loadWeeks.map(w=>w.total));
-  const icuGraph=panel("Intervals.icu · wekelijkse load",combinedState==="ready"?'<div class="v2-bars">'+loadWeeks.map(w=>'<div class="v2-bar-row"><span>'+short(w.from)+'</span><div class="v2-bar-track"><div style="width:'+(100*w.total/loadMax)+'%"></div></div><strong>'+esc(w.count?fmt(w.total):"—")+'</strong><small>'+w.count+' met load</small></div>').join("")+'</div><p class="v2-subtle">Som van de gemeten Intervals.icu-load per week; alleen sessies met load tellen mee.</p>':'<p class="v2-subtle">Intervals.icu-load wordt geladen.</p>');
+  const icuGraph=panel("Intervals.icu · conditie en vorm",combinedState==="ready"?renderIntervalsFitness(combined,today):'<p class="v2-subtle">Intervals.icu-load wordt geladen.</p>');
   dash.innerHTML='<div class="v2-dashboard-recovery-grid">'+recoveryCards+icuGraph+'</div>'+fresh;
   const chosen=metrics.find(m=>m[0]===metric)||metrics[0];
   const evidence=recoveryEvidence(garmin,end);
