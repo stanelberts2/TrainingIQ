@@ -158,6 +158,17 @@ export function createV2({getUser,go,analysis,openWorkout}){
   +panel("Meetpunten · bronvergelijking",'<p class="v2-subtle">Alleen unieke, exact gelijke relatieve timestamps. De vergelijking is een waarneming op het aangegeven moment, geen bewijs van dezelfde absolute klok of onafhankelijke sensormeting. Ontbrekende metingen tellen niet mee.</p>'+table(sampleComparison,[["Activiteit",r=>fitCoverage.find(g=>g.activity_id===r.garmin_activity_id)?.activity_name||"Garmin-activiteit"],["Bron",r=>r.provider==="strava"?"Strava":"Intervals.icu"],["Exacte offsets",r=>r.metrics?.exact_offsets??"—"],["Bron / Garmin punten",r=>pair(r.metrics?.source_points??"—",r.metrics?.garmin_points??"—")],["HF ≤2 bpm",r=>r.metrics?.hr_pairs?pair(r.metrics.hr_agrees,r.metrics.hr_pairs):"—"],["Afstand ≤20 m",r=>r.metrics?.distance_pairs?pair(r.metrics.distance_agrees,r.metrics.distance_pairs):"—"],["Snelheid ≤0,15 m/s",r=>r.metrics?.speed_pairs?pair(r.metrics.speed_agrees,r.metrics.speed_pairs):"—"],["Vermogen ≤5 W",r=>r.metrics?.power_pairs?pair(r.metrics.power_agrees,r.metrics.power_pairs):"—"],["Gecontroleerd",r=>latest(r.compared_at)]]))
   +panel("FIT-meetpuntencontrole",'<p class="v2-subtle">Vergelijking met Garmin-activiteitssamenvatting. Gemiddelde HR uit samples is ongewogen; pauzes en onregelmatige meetfrequentie kunnen verschillen verklaren. Geen automatische correcties.</p>'+table(streamChecks,[["Datum",r=>date(r.start_local?.slice(0,10))],["Activiteit",r=>r.activity_name],["Meetpunten",r=>r.sample_count],["HF-punten",r=>r.hr_samples],["Tijd uit volgorde",r=>r.out_of_order],["Dubbele timestamps",r=>r.duplicate_offsets],["Grootste gat (s)",r=>fmt(r.longest_gap_s,1)],["Max HF verschil (bpm)",r=>fmt(r.max_hr_difference_bpm,1)],["Afstand verschil (m)",r=>fmt(r.max_distance_difference_m,1)],["Ongewogen HF verschil",r=>fmt(r.unweighted_hr_difference_bpm,1)]]))
   +panel("Trainingsherkenning · voorstel",'<p class="v2-subtle">Alleen labels en controle-indicaties. De bestaande analyse blijft ongewijzigd. Hartslag alleen bewijst geen trainingszone.</p>'+table(recognized.slice(0,100),[["Datum",r=>date(r.date)],["Training",r=>r.title],["Voorstel",r=>r.classification.label],["Zekerheid",r=>r.classification.confidence],["Reden",r=>r.classification.reason],["Bronnen",r=>(r.sources||[]).join(" + ")]]));
+  target.querySelectorAll(":scope > .panel").forEach(card=>{
+   const header=card.querySelector(".panel-header");
+   const title=card.querySelector("h2")?.textContent||header?.querySelector(".panel-label")?.textContent||"Datacontrole";
+   const details=document.createElement("details");details.className="panel v2-disclosure";
+   const summary=document.createElement("summary"),strong=document.createElement("strong"),hint=document.createElement("span");
+   strong.textContent=title;hint.textContent="Openen";summary.append(strong,hint);
+   const content=document.createElement("div");content.className="v2-disclosure-content";
+   [...card.children].forEach(child=>{if(child!==header)content.append(child);});
+   details.append(summary,content);card.replaceWith(details);
+  });
+
  }
  function paint(){profileZones();qualityPage();recovery();sportPage("running","v2RunningContent");sportPage("hyrox","v2HyroxContent");sportPage("strength","v2StrengthContent");sportPage("all","v2LoadContent");}
  function bind(){
