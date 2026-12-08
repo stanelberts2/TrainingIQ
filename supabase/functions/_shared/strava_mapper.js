@@ -43,6 +43,7 @@ function paceFromSecondsAndMeters(seconds, meters) {
 function sportFromStrava(activity = {}) {
   const type = String(activity.sport_type || activity.type || "").toLowerCase();
   if (type.includes("ride") || type.includes("cycling")) return "cycling";
+  if (type === "workout" && /\bhyrox\b/i.test(String(activity.name || ""))) return "hyrox";
   if (type.includes("weight") || type.includes("workout") || type.includes("crossfit")) return "strength";
   return "running";
 }

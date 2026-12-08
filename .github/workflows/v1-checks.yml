@@ -44,6 +44,8 @@ jobs:
           psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/garmin_personal_owner.sql
           psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f tests/garmin-db-ownership.sql
           psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f tests/strength-db-ownership.sql
+          createdb -h localhost -U postgres strava_metadata_test
+          psql -h localhost -U postgres -d strava_metadata_test -v ON_ERROR_STOP=1 -f tests/strava-workout-metadata.sql
       - name: Install browser smoke-test runner
         run: |
           npm install --no-save --package-lock=false playwright@1.55.1
