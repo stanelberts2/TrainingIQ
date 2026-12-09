@@ -1,6 +1,6 @@
 // Network-first for public static app assets; never cache authentication or private API responses.
 const CACHE_PREFIX = "trainiq-";
-const CACHE_NAME = "trainiq-privacy-v2";
+const CACHE_NAME = "trainiq-privacy-v3";
 const APP_FILES = [
   "./",
   "./index.html",
@@ -8,6 +8,10 @@ const APP_FILES = [
   "./app.js",
   "./styles.css?v=pages-release-v2",
   "./app.js?v=pages-release-v2",
+  "./styles.css?v=icu-hover-9",
+  "./app.js?v=icu-hover-9",
+  "./data/v2Dashboard.js?v=icu-hover-9",
+  "./data/v1Workspace.js?v=review-2026-12-08",
   "./manifest.webmanifest",
   "./icon.svg",
   "./data/analysisBlocks.js",

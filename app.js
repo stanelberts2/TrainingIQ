@@ -2698,6 +2698,11 @@ function renderZ2Group(group) {
         </div>
       </div>
       ${renderZ2VisualSummary(group, workouts, currentStats)}
+      ${group.key === "run" && workouts.length ? `
+        <details class="z2-collapsible-list">
+          <summary><span><strong>Vergelijk met een referentieworkout</strong></span></summary>
+          ${renderZ2ReferenceComparison()}
+        </details>` : ""}
       ${workouts.length ? `
         <details class="z2-collapsible-list">
           <summary>
