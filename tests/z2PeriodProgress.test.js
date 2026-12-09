@@ -269,8 +269,10 @@ test("Analyse and workout detail use the same reference, candidates and Z2 perio
   ];
   state.workouts = candidates;
   state.selectedWorkoutId = reference.id;
+  els.z2Analysis.querySelector = selector => selector === "[data-z2-reference-panel]" ? {open:true} : null;
 
   renderZ2Analysis();
+  assert.match(els.z2Analysis.innerHTML, /data-z2-reference-panel open/);
   const detail = renderWorkoutComparabilityDebug(reference);
   assert.ok(detail.includes("Z2-periodevergelijking"));
   assert.ok(els.z2Analysis.innerHTML.includes(detail.trim()));
