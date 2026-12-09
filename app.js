@@ -2123,7 +2123,6 @@ function renderZ2Analysis() {
   const groups = getZ2Groups();
   const selectedGroup = groups.find((group) => group.key === state.z2AnalysisTab) || groups[0];
   state.z2AnalysisTab = selectedGroup.key;
-  const referenceOpen = els.z2Analysis.querySelector?.("[data-z2-reference-panel]")?.open === true;
 
   els.z2Analysis.innerHTML = `
     <div class="z2-controls" aria-label="Z2 analyse filters">
@@ -2146,7 +2145,7 @@ function renderZ2Analysis() {
         `).join("")}
       </div>
     </div>
-    ${renderZ2Group(selectedGroup, referenceOpen)}
+    ${renderZ2Group(selectedGroup)}
   `;
 }
 
@@ -2675,7 +2674,7 @@ function formatDurationLabel(minutes) {
   return Number.isInteger(minutes) ? `${minutes} min` : `${String(minutes).replace(".", ",")} min`;
 }
 
-function renderZ2Group(group, referenceOpen = false) {
+function renderZ2Group(group) {
   const sourceWorkouts = group.workouts;
   const workouts = z2AnalysisWorkoutsForGroup(sourceWorkouts, group.key);
   const latest = workouts[0];
@@ -2699,11 +2698,6 @@ function renderZ2Group(group, referenceOpen = false) {
         </div>
       </div>
       ${renderZ2VisualSummary(group, workouts, currentStats)}
-      ${group.key === "run" && workouts.length ? `
-        <details class="z2-collapsible-list" data-z2-reference-panel${referenceOpen ? " open" : ""}>
-          <summary><span><strong>Vergelijk met een referentieworkout</strong></span></summary>
-          ${renderZ2ReferenceComparison()}
-        </details>` : ""}
       ${workouts.length ? `
         <details class="z2-collapsible-list">
           <summary>

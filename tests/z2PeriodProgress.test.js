@@ -235,7 +235,7 @@ function z2RunWithDecoupling(id, date, decouplingPct, durationMin = 60, paceSecP
 
 console.log("z2PeriodProgress tests passed");
 
-test("Analyse and workout detail use the same reference, candidates and Z2 period metrics", async () => {
+test("Workout detail retains reference metrics without putting period comparison in the streamlined Z2 overview", async () => {
   const appUrl = new URL("../app.js", import.meta.url);
   const source = await readFile(appUrl, "utf8");
   // Run the actual screen renderers without booting browser events or cloud sync.
@@ -269,14 +269,13 @@ test("Analyse and workout detail use the same reference, candidates and Z2 perio
   ];
   state.workouts = candidates;
   state.selectedWorkoutId = reference.id;
-  els.z2Analysis.querySelector = selector => selector === "[data-z2-reference-panel]" ? {open:true} : null;
 
   renderZ2Analysis();
-  assert.match(els.z2Analysis.innerHTML, /data-z2-reference-panel open/);
   const detail = renderWorkoutComparabilityDebug(reference);
   assert.ok(detail.includes("Z2-periodevergelijking"));
-  assert.ok(els.z2Analysis.innerHTML.includes(detail.trim()));
-  assert.equal(calls.length, 2);
+  assert.doesNotMatch(els.z2Analysis.innerHTML, /Z2-periodevergelijking/);
+  assert.match(els.z2Analysis.innerHTML, /Vergelijkbare sessies/);
+  assert.equal(calls.length, 1);
   for (const call of calls) {
     assert.equal(call.reference, reference);
     assert.equal(call.candidates, candidates);
@@ -302,5 +301,4 @@ test("Analyse and workout detail use the same reference, candidates and Z2 perio
     }
     assert.deepEqual([metrics.decoupling.baselineSampleCount, metrics.decoupling.recentSampleCount], [1, 2]);
   }
-  assert.deepEqual(calls[0].result, calls[1].result);
 });

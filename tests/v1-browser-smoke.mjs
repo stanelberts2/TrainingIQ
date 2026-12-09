@@ -4,7 +4,9 @@ const mock = `
 const owner="11111111-1111-1111-1111-111111111111";
 let user={id:owner,email:"fixture@example.invalid"}, next=1;
 const today=new Intl.DateTimeFormat("sv-SE",{timeZone:"Europe/Amsterdam"}).format(new Date());
+const yesterday=new Intl.DateTimeFormat("sv-SE",{timeZone:"Europe/Amsterdam"}).format(new Date(Date.now()-86400000));
 const tables={
+ intervals_icu_fitness_daily:[{user_id:owner,date:yesterday,ctl:50,atl:54,form:-4,ctl_load:55},{user_id:owner,date:today,ctl:52,atl:59,form:-7,ctl_load:64}],
  workouts:[{id:"power-fixture",user_id:owner,date:today,sport:"cycling",source:"strava",title:"Synthetic trainer ride",duration_min:45,raw_payload:{strava_activity:{device_watts:true,average_watts:193,sport_type:"VirtualRide"}},workout_laps:[],workout_segments:[]},{id:"estimated-fixture",user_id:owner,date:today,sport:"cycling",source:"strava",title:"Synthetic estimate ride",raw_payload:{strava_activity:{device_watts:false,average_watts:250}},workout_laps:[],workout_segments:[]},{id:"fixture-run",user_id:owner,source:"strava",external_id:"123",date:"2026-11-30",sport:"running",title:"Easy run fixture",workout_type:"z2",duration_min:40,distance_km:7,avg_hr:145,max_hr:149,notes:"Strava description",raw_payload:{},workout_laps:[],workout_segments:[]},{id:"fixture-hyrox",user_id:owner,source:"manual",date:"2026-11-29",sport:"hyrox",title:"HYROX training fixture",workout_type:"hyrox",duration_min:40,distance_km:0,raw_payload:{},workout_laps:[],workout_segments:[{id:"synthetic-station",segment_type:"sled_push",duration_seconds:60,distance_meters:50,weight_kg:100}]}],
  garmin_recovery_overview:[{user_id:owner,calendar_date:"2026-11-22",last_synced_at:"2026-11-22T08:00:00Z",hrv_ms:61,hrv_weekly_ms:63,sleep_minutes:419,sleep_score:76,resting_hr_bpm:51,body_battery_max:92,body_battery_latest:55,stress_avg:22},{user_id:owner,calendar_date:"2026-11-21",hrv_ms:62,sleep_minutes:479,sleep_score:80,resting_hr_bpm:52}],
  trainingiq_combined_workouts:[{id:"synthetic-load",user_id:owner,date:new Intl.DateTimeFormat("sv-SE",{timeZone:"Europe/Amsterdam"}).format(new Date()),sport:"running",title:"Synthetic load workout",sources:["intervals_icu"],duration_min:40,distance_km:7,avg_hr:145,intervals_load:30}],
@@ -16,6 +18,7 @@ class Query{
  select(columns=""){this.columns=columns;return this;}
  eq(k,v){this.filters.push(r=>String(r[k])===String(v));return this;}
  gte(k,v){this.filters.push(r=>String(r[k])>=String(v));return this;}
+ lte(k,v){this.filters.push(r=>String(r[k])<=String(v));return this;}
  is(k,v){this.filters.push(r=>v===null?r[k]==null:r[k]===v);return this;}
  in(k,v){this.filters.push(r=>v.includes(r[k]));return this;}
  order(k,o={}){this.orders.push([k,o.ascending!==false]);return this;}
@@ -75,9 +78,22 @@ try{
  await page.goto("http://127.0.0.1:5173/",{waitUntil:"domcontentloaded"});
  await page.locator("body.is-authenticated").waitFor();
  await page.waitForFunction(()=>document.querySelector("#v2DashboardRecovery").textContent.includes("61 ms"));
- await nav("recovery");await page.getByText("Herstel en training · laatste 14 dagen",{exact:true}).waitFor();await page.locator("#v2Metric").waitFor();await page.locator("#v2Metric").selectOption("sleep_score");await page.locator("#v2RecoveryPeriod").selectOption("7");await page.locator("#v2RecoveryDay").selectOption("2026-11-21");assert.match(await page.locator(".v2-day-grid").textContent(),/7u 59m/);
- await nav("running");await page.locator("#v2RunningContent .v2-kpi").first().waitFor();await page.locator("[data-v2-analysis=z2]").click();await page.locator("#analysis.is-visible").waitFor();
- await nav("hyrox");await page.locator("#v2HyroxContent .v2-kpi").first().waitFor();await page.locator("[data-v2-analysis=hyrox]").click();await page.getByText("Stationshistorie",{exact:true}).click();await page.getByText("Laatste:",{exact:false}).filter({hasText:"50 m"}).first().waitFor();await nav("strength");await page.getByText("Krachtoefeningen",{exact:true}).waitFor();
+ const fitness=page.locator("#v2DashboardRecovery .v2-icu-chart");await fitness.waitFor();await fitness.press("ArrowLeft");
+ assert.equal(await page.locator('#v2DashboardRecovery [data-icu-value="fitness"]').textContent(),"50");
+ await nav("recovery");await page.getByText("Herstel en training · laatste 14 dagen",{exact:true}).click();
+ await page.locator("#v2Metric").selectOption("sleep_score");await page.locator("#v2RecoveryPeriod").selectOption("7");
+ await page.getByRole("heading",{name:"Slaapscore",exact:true}).waitFor();
+ assert.match(await page.locator("#v2RecoveryContent").textContent(),/gemiddelde beschikbare waarden: 78/);
+ await nav("running");await page.locator("#v2RunningContent .v2-kpi").first().waitFor();
+ await page.locator("#v2RunningContent").getByText("Recente sessies",{exact:true}).click();
+ await page.locator("#v2RunningContent").getByRole("row",{name:/Easy run fixture/}).waitFor();
+ await nav("analysis");await page.locator("[data-analysis-tab]").selectOption("z2");
+ await page.getByText("Vergelijkbare sessies",{exact:true}).waitFor();
+ await nav("hyrox");await page.locator("#v2HyroxContent .v2-kpi").first().waitFor();
+ await nav("analysis");await page.locator("[data-analysis-tab]").selectOption("hyrox");
+ await page.getByText("Stationshistorie",{exact:true}).click();
+ await page.getByText("Laatste:",{exact:false}).filter({hasText:"50 m"}).first().waitFor();
+ await nav("strength");await page.locator("#strengthLiveLog").waitFor();
  const strength=page.locator("#strengthLiveLog");
  await strength.getByRole("button",{name:"Start training",exact:true}).click();
  await strength.getByPlaceholder("Oefening toevoegen").fill("Squat");
@@ -118,11 +134,16 @@ try{
  await correction.getByRole("button",{name:"Correctie annuleren"}).click();
  await strength.getByRole("button",{name:"Historie en Garmin vernieuwen"}).click();
  await strength.locator("summary").filter({hasText:"Remote update"}).waitFor();
- await nav("trainingLoad");await page.locator("#v2LoadContent .v2-bars").waitFor();await page.getByText("Gemeten trainingsbelasting",{exact:true}).waitFor();await page.getByText("Duurdekking",{exact:true}).waitFor();
- const cycling=page.locator("article.panel").filter({has:page.getByRole("heading",{name:"Fietsen · gemeten vermogen",exact:true})});
- await cycling.getByRole("row",{name:/Synthetic trainer ride.*Indoor.*193 W/}).waitFor();
- assert.equal(await cycling.getByText("1/2",{exact:true}).count(),1);
- assert.equal(await cycling.getByText("Synthetic estimate ride",{exact:true}).count(),0);
+ await nav("trainingLoad");const trainingLoad=page.locator("#v2LoadContent");
+ await trainingLoad.locator(".v2-bars").waitFor();await trainingLoad.getByText("Maandoverzicht · afgelopen 3 maanden",{exact:true}).click();
+ await trainingLoad.getByRole("row",{name:/Hardlopen/}).first().waitFor();
+ await trainingLoad.locator("summary").getByText("Fietsen",{exact:true}).click();
+ await trainingLoad.getByText("Met hartslag",{exact:true}).waitFor();
+ assert.equal(await trainingLoad.getByText("Fietsen · gemeten vermogen",{exact:true}).count(),0);
+
+
+
+
 
  await nav("knowledge");await page.locator("#v1EntryForm").waitFor();await page.locator("[data-v1-tab=knowledge].is-active").waitFor();
  await nav("workouts");
@@ -156,7 +177,7 @@ try{
  assert.equal(await page.locator("[data-v1-match]").count(),0);
  await tab("goals");await fill("title","Test race");await fill("metric_name","Tijd");await fill("target_value","57");await fill("target_unit","min");await fill("baseline_value","62");await fill("current_value","59.5");await fill("due_date","2027-01-26");await saved();
  await page.waitForFunction(()=>document.querySelector("#v1EntryList").textContent.includes("Voortgang 50%"));
- await tab("records");await fill("metric_name","5 km");await fill("metric_value","20");await fill("metric_unit","min");await saved();
+ await tab("records");await select("metric_name","5 km");await fill("metric_value","20");await fill("metric_unit","min");await saved();
  await page.waitForFunction(()=>document.querySelector("#v1EntryList").textContent.includes("5 km"));
  await tab("knowledge");await fill("title","Test onderzoek");await select("category","hyrox");await fill("source_url","https://example.invalid/study");await fill("summary","Een test");await fill("takeaways","Toepassing");await fill("context_pack","Test thema");await saved();
  await page.locator("#v1EntryList").getByRole("link",{name:"Bron openen"}).waitFor();
