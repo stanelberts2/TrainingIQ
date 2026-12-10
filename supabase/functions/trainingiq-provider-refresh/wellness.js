@@ -16,7 +16,7 @@ export async function refreshExistingIntervalsFitness({ client, owner, athleteId
 
   const newest = dateFormat.format(now);
   const oldest = shiftDay(newest, -13);
-  const params = new URLSearchParams({ oldest, newest, cols: "ctl,atl,rampRate,ctlLoad,atlLoad" });
+  const params = new URLSearchParams({ oldest, newest, fields: "id,ctl,atl,rampRate,ctlLoad,atlLoad" });
   const raw = await fetchJson("https://intervals.icu/api/v1/athlete/" + athleteId + "/wellness?" + params, authorization);
   const rows = new Map(), duplicates = new Set();
   for (const row of raw) {
