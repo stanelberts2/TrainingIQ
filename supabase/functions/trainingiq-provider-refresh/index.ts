@@ -2,6 +2,7 @@ import {createClient} from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import {getValidStravaToken} from "../_shared/strava_client.js";
 import {mapStravaActivityToWorkoutRows} from "../_shared/strava_mapper.js";
 import {normalizeStrava,normalizeIntervals,deduplicate,recentRange} from "./sourceSummary.js";
+import {refreshExistingIntervalsFitness} from "./wellness.js";
 const reply=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{"Content-Type":"application/json","Cache-Control":"no-store"}});
 async function fetchJson(url:string,authorization:string,expectArray=true,allowMissing=false){
  const r=await fetch(url,{headers:{Authorization:authorization,Accept:"application/json"},redirect:"error",signal:AbortSignal.timeout(15000)});
@@ -96,8 +97,14 @@ Deno.serve(async(req:Request)=>{
      const id=/^\d+$/.test(athlete)&&athlete!=="0"?"i"+athlete:athlete;
      if(!/^(?:0|i\d+)$/.test(id))throw Error("invalid_athlete_config");
      const {start,end}=recentRange();
-     raw=await fetchJson("https://intervals.icu/api/v1/athlete/"+id+"/activities?"+new URLSearchParams({oldest:start,newest:end}),"Basic "+btoa("API_KEY:"+key));
+     const authorization="Basic "+btoa("API_KEY:"+key);
+     raw=await fetchJson("https://intervals.icu/api/v1/athlete/"+id+"/activities?"+new URLSearchParams({oldest:start,newest:end}),authorization);
      normalized=raw.map(normalizeIntervals);status=normalized.some(x=>!x)?"partial":"complete";
+     try {
+      result.intervals_fitness=await refreshExistingIntervalsFitness({client:c,owner,athleteId:id,authorization,fetchJson});
+     } catch {
+      result.intervals_fitness={status:"failed",records:0};
+     }
     }
    }
    const rows=deduplicate(normalized);
@@ -108,7 +115,7 @@ Deno.serve(async(req:Request)=>{
   const saved=await c.from("trainingiq_provider_refresh_status").upsert({user_id:owner,provider,status,checked_at,last_success_at:status==="complete"?checked_at:prior.data?.last_success_at??null,records},{onConflict:"user_id,provider"});
   result[provider]={status:saved.error?"status_write_failed":status,records,appended};
  }
- const status=successful===2&&Object.values(result).every((v:any)=>v.status==="complete")?"complete":successful?"partial":"failed";
+ const status=successful===2&&["strava","intervals_icu"].every((p)=>(result[p] as {status:string})?.status==="complete")?"complete":successful?"partial":"failed";
  const done=await c.from("trainingiq_provider_refresh_jobs").update({status,finished_at:new Date().toISOString(),result}).eq("id",body.job_id).eq("status","running");
  return done.error?reply({error:"status_write_failed"},500):reply({status});
 });
