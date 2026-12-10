@@ -37,6 +37,7 @@ test("refreshes only bounded valid dates and allows a measured zero", async () =
   assert.equal(requests[0].pathname, "/api/v1/athlete/i123/wellness");
   assert.equal(requests[0].searchParams.get("oldest"), "2026-11-27");
   assert.equal(requests[0].searchParams.get("newest"), "2026-12-10");
+  assert.equal(requests[0].searchParams.get("fields"), "id,ctl,atl,rampRate,ctlLoad,atlLoad");
   assert.deepEqual(writes, [{ opts: { onConflict: "user_id,date" }, rows: [
     { user_id: "fixture-owner", date: "2026-12-09", ctl: 0, atl: 12, form: -12, ramp_rate: null, ctl_load: null, atl_load: null, fetched_at: "2026-12-09T23:05:00.000Z" },
     { user_id: "fixture-owner", date: "2026-12-10", ctl: 22, atl: 12, form: 3, ramp_rate: 1, ctl_load: 0, atl_load: 10, fetched_at: "2026-12-09T23:05:00.000Z" },
