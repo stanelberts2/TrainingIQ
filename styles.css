@@ -3960,3 +3960,16 @@ body{background:radial-gradient(ellipse at 30% 0%,rgba(45,76,108,.15),transparen
 .v2-icu-date{margin-right:auto!important}.v2-icu-date strong{font-variant-numeric:tabular-nums}
 .v2-icu-date strong{text-transform:lowercase}
 .v2-icu-chart-wrap{background:transparent}
+
+.strength-logbook-dialog {
+  box-sizing: border-box;
+  width: min(36rem, calc(100% - 2rem));
+  max-height: 85dvh;
+  overflow: auto;
+  margin: auto;
+  color: inherit;
+}
+.strength-logbook-dialog::backdrop { background: rgb(0 0 0 / .65); }
+.strength-logbook-dialog dt { font-weight: 700; }
+.strength-logbook-dialog dd { margin: 0 0 1rem; }
+.strength-logbook-dialog form { margin-top: 1rem; }

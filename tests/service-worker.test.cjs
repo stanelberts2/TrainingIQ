@@ -66,7 +66,7 @@ function setup(fetchImpl) {
 test("online requests refresh cached app assets", async () => {
   const env = setup(async () => response("fresh"));
   const url = SCOPE + "app.js";
-  await (await env.caches.open("trainiq-privacy-v3")).put(url, response("stale"));
+  await (await env.caches.open("trainiq-privacy-v4")).put(url, response("stale"));
   const event = env.dispatch("fetch", { method: "GET", url, mode: "cors" });
   assert.equal((await event.responsePromise).marker, "fresh");
   await event.done();
@@ -76,14 +76,14 @@ test("online requests refresh cached app assets", async () => {
 test("offline requests fall back to cached assets", async () => {
   const env = setup(async () => { throw new Error("offline"); });
   const url = SCOPE + "app.js";
-  await (await env.caches.open("trainiq-privacy-v3")).put(url, response("cached"));
+  await (await env.caches.open("trainiq-privacy-v4")).put(url, response("cached"));
   const event = env.dispatch("fetch", { method: "GET", url, mode: "cors" });
   assert.equal((await event.responsePromise).marker, "cached");
 });
 
 test("offline navigation falls back to cached app shell", async () => {
   const env = setup(async () => { throw new Error("offline"); });
-  await (await env.caches.open("trainiq-privacy-v3")).put("./index.html", response("shell"));
+  await (await env.caches.open("trainiq-privacy-v4")).put("./index.html", response("shell"));
   const event = env.dispatch("fetch", { method: "GET", url: SCOPE + "another-path", mode: "navigate" });
   assert.equal((await event.responsePromise).marker, "shell");
 });
@@ -93,11 +93,11 @@ test("activation deletes only older TrainingIQ caches", async () => {
   await env.caches.open("trainiq-privacy-v2");
   await env.caches.open("trainiq-v74");
   await env.caches.open("trainiq-v2-84");
-  await env.caches.open("trainiq-privacy-v3");
+  await env.caches.open("trainiq-privacy-v4");
   await env.caches.open("another-app-v1");
   const event = env.dispatch("activate");
   await event.done();
-  assert.deepEqual(await env.caches.keys(), ["trainiq-privacy-v3", "another-app-v1"]);
+  assert.deepEqual(await env.caches.keys(), ["trainiq-privacy-v4", "another-app-v1"]);
 });
 
 test("requests outside the TrainingIQ scope are not intercepted", () => {
@@ -122,7 +122,7 @@ test("query-bearing non-navigation requests are not intercepted",()=>{const env=
 test("versioned public entrypoint is precached and remains available offline",async()=>{
  const env=setup(async()=>{throw Error("offline")});
  await env.dispatch("install").done();
- for(const path of ["app.js?v=pages-release-v2","styles.css?v=pages-release-v2","data/hyroxStationHistory.js","app.js?v=icu-hover-9","styles.css?v=icu-hover-9","data/v2Dashboard.js?v=icu-hover-9"]){
+ for(const path of ["app.js?v=pages-release-v2","styles.css?v=pages-release-v2","data/hyroxStationHistory.js","app.js?v=icu-hover-9","styles.css?v=icu-hover-9","data/v2Dashboard.js?v=icu-hover-9","app.js?v=strength-logbook-1","styles.css?v=strength-logbook-1"]){
   const event=env.dispatch("fetch",{method:"GET",url:SCOPE+path,mode:"cors"});
   assert.equal((await event.responsePromise).marker,"precache");
  }

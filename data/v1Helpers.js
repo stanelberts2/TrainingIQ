@@ -138,3 +138,44 @@ export function planPeriodReview(plans,workouts,from,to,today=localDateKey()){
  return {from,to,planned:selected.length,due:due.length,future:selected.length-due.length,linked:matched.length,unlinked:due.length-matched.length-conflicts.length,conflicts:conflicts.length,
   plannedMinutes:metric(due,"duration_min"),plannedKm:metric(due,"distance_km"),minutes:paired("duration_min","durationMin"),km:paired("distance_km","distanceKm"),sports};
 }
+
+// Display projection only. Never copy native sessions into workouts or infer
+// a link from title, timestamp, sport, or a coincidentally equal provider ID.
+const strengthDay = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Amsterdam" });
+const exactId = value => String(value ?? "").trim();
+export function projectStrengthLogbook(workouts, history) {
+  if (!history.length) return workouts;
+  const links = new Map(), pending = [], seen = new Set();
+  const byId = new Map(), byGarmin = new Map();
+  const index = (map, key, workout) => {
+    if (!key) return;
+    if (!map.has(key)) map.set(key, []);
+    map.get(key).push(workout);
+  };
+  for (const w of workouts) {
+    index(byId, exactId(w.id), w);
+    if (w.source === "garmin" && w.sport === "strength") index(byGarmin, exactId(w.externalId), w);
+  }
+  for (const session of history) {
+    const id = exactId(session?.id);
+    const started = Date.parse(session?.started_at);
+    if (!id || seen.has(id) || !Number.isFinite(started) || !Number.isFinite(Date.parse(session.finished_at))) continue;
+    seen.add(id);
+    const date = strengthDay.format(new Date(started));
+    const title = String(session.title || "").trim() || "Krachttraining";
+    const garminId = exactId(session.garmin_activity_id);
+    const candidates = new Set([...(byId.get(id) || []), ...(byGarmin.get(garminId) || [])]);
+    const linked = candidates.size === 1 ? exactId(candidates.values().next().value.id) : "";
+    if (linked) links.set(linked, (links.get(linked) || 0) + 1);
+    pending.push({ id, date, title, linked, session });
+  }
+  const overlays = new Map(), extra = [];
+  for (const { id, date, title, linked, session } of pending) {
+    if (linked && links.get(linked) === 1) overlays.set(linked, { title, strengthSession:session });
+    else extra.push({ id:"native-strength:" + id, date, title, sport:"strength", workoutType:"strength", strengthSession:session });
+  }
+  return [...workouts.map(w => {
+    const overlay = overlays.get(exactId(w.id));
+    return overlay ? {...w, ...overlay, notes:[w.title,w.notes].filter(Boolean).join(" ")} : w;
+  }), ...extra];
+}

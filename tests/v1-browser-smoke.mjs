@@ -61,7 +61,8 @@ const context=await browser.newContext({viewport:{width:1280,height:900},service
 const page=await context.newPage();
 const errors=[];
 page.on("pageerror",e=>errors.push(e.message));
-page.on("dialog",d=>d.accept());
+let dismissNextDialog=false;
+page.on("dialog",d=>dismissNextDialog?(dismissNextDialog=false,d.dismiss()):d.accept());
 await page.route("https://cdn.jsdelivr.net/**",r=>r.fulfill({status:200,contentType:"application/javascript",headers:{"access-control-allow-origin":"*"},body:mock}));
 await page.route("https://*.supabase.co/**",r=>r.abort());
 await page.addInitScript(()=>{localStorage.setItem("trainiq-clean-workouts","[]");localStorage.setItem("trainiq-last-auto-sync-at",new Date().toISOString().slice(0,10));});
@@ -134,6 +135,38 @@ try{
  await correction.getByRole("button",{name:"Correctie annuleren"}).click();
  await strength.getByRole("button",{name:"Historie en Garmin vernieuwen"}).click();
  await strength.locator("summary").filter({hasText:"Remote update"}).waitFor();
+ await nav("workouts");
+ const strengthRow = page.locator("#workoutList").getByRole("button",{name:/Remote update/});
+ await strengthRow.waitFor();
+ assert.equal(await strengthRow.count(),1);
+ await page.locator("#workoutTypeFilter").selectOption("strength");
+ await strengthRow.click();
+ const strengthDetail = page.getByRole("dialog",{name:"Remote update"});
+ await strengthDetail.getByText("Squat",{exact:true}).waitFor();
+ await strengthDetail.getByText("5 × 105 kg",{exact:true}).waitFor();
+ assert.equal(await page.locator("#workouts").evaluate(el=>el.classList.contains("is-visible")),true);
+ await page.keyboard.press("Escape");
+ await strengthDetail.waitFor({state:"hidden"});
+ assert.equal(await strengthRow.evaluate(el=>el===document.activeElement),true);
+ await page.locator("#clearLogbookFilters").click();
+ await page.setViewportSize({width:390,height:844});
+ await strengthRow.click();
+ const detailBox=await strengthDetail.boundingBox(); assert.ok(detailBox && detailBox.width < 390);
+ await strengthDetail.getByRole("button",{name:"Sluiten"}).click();
+ await strengthDetail.waitFor({state:"hidden"});
+ await page.setViewportSize({width:1280,height:900});
+ await nav("strength");
+ await strength.locator("summary").filter({hasText:"Remote update"}).click();
+ dismissNextDialog=true;
+ await strength.getByRole("button",{name:"Training verwijderen",exact:true}).click();
+ await nav("workouts");await strengthRow.waitFor();
+ await nav("strength");
+
+ await strength.getByRole("button",{name:"Training verwijderen",exact:true}).click();
+ await strength.getByText("Krachttraining verwijderd.",{exact:true}).waitFor();
+ await nav("workouts");
+ assert.equal(await strengthRow.count(),0);
+
  await nav("trainingLoad");const trainingLoad=page.locator("#v2LoadContent");
  await trainingLoad.locator(".v2-bars").waitFor();await trainingLoad.getByText("Maandoverzicht · afgelopen 3 maanden",{exact:true}).click();
  await trainingLoad.getByRole("row",{name:/Hardlopen/}).first().waitFor();

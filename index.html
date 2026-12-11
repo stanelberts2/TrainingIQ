@@ -16,7 +16,7 @@
     <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="icon" href="./icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="./icon.svg" />
-    <link rel="stylesheet" href="./styles.css?v=icu-hover-9" />
+    <link rel="stylesheet" href="./styles.css?v=strength-logbook-1" />
   </head>
   <body>
     <section class="auth-screen" id="authScreen" aria-label="Inloggen bij TrainIQ">
@@ -342,6 +342,11 @@
               </form>
               <p id="logbookCount" role="status"></p>
               <div id="workoutList" class="workout-list"></div>
+              <dialog id="strengthLogbookDetail" class="panel strength-logbook-dialog" aria-labelledby="strengthLogbookDetailTitle">
+                <h2 id="strengthLogbookDetailTitle"></h2>
+                <div data-strength-logbook-detail></div>
+                <form method="dialog"><button class="ghost-button" type="submit" autofocus>Sluiten</button></form>
+              </dialog>
             </article>
           </div>
         </section>
@@ -709,7 +714,7 @@
       </form>
     </aside>
 
-    <script type="module" src="./app.js?v=icu-hover-9"></script>
+    <script type="module" src="./app.js?v=strength-logbook-1"></script>
     <script>
       if ("serviceWorker" in navigator && window.isSecureContext) {
         window.addEventListener("load", () => navigator.serviceWorker.register("./sw.js").catch(error => console.warn("TrainingIQ service worker",error)));

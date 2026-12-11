@@ -1,10 +1,11 @@
 import { createStrengthLog } from "./data/strengthLiveLog.js";
+import { validSet } from "./data/strengthLogModel.js";
 import { summarizeMeasuredErg } from "./data/ergMeasuredSummary.js";
 import { stationHistory } from "./data/hyroxStationHistory.js";
 import { isRacePaceWorkout, isCompromisedWorkout } from "./data/workoutIntent.js";
 import { mountWorkoutStructureReview } from "./data/workoutStructureReview.js";
 import {localSyncDay,dailySyncKey,dailySyncDue} from "./data/dailySyncPolicy.js";
-import { filterLogbook, localDateKey } from "./data/v1Helpers.js";
+import { filterLogbook, localDateKey, projectStrengthLogbook } from "./data/v1Helpers.js";
 import { createV1Workspace } from "./data/v1Workspace.js?v=review-2026-12-08";
 import { createV2 } from "./data/v2Dashboard.js?v=icu-hover-9";
 import { recentCalendarMonths } from "./data/v2Helpers.js";
@@ -49,7 +50,7 @@ import {
   sortWorkoutsByDate,
 } from "./data/workoutStore.js";
 
-let strengthLog;
+let strengthLog, completedStrengthHistory = [];
 const TEMP_DISABLE_AUTH_GATE = false;
 
 const state = {
@@ -856,8 +857,16 @@ function renderSyncSidebar() {
   els.syncDot.classList.toggle("is-error", status.tone === "error");
 }
 
+function projectedLogbook() {
+  return sortedWorkouts(projectStrengthLogbook(state.workouts, completedStrengthHistory));
+}
+
+function completedSets(exercise) {
+  return (Array.isArray(exercise?.sets) ? exercise.sets : []).filter(set => set?.done && validSet({...set, rpe:set.rpe ?? null, rir:set.rir ?? null}));
+}
+
 function renderWorkoutList() {
-  const source = sortedWorkouts().filter(w => state.sportFilter === "all" || matchesWorkoutSportFilter(w,state.sportFilter)).map(w => {
+  const source = projectedLogbook().filter(w => state.sportFilter === "all" || matchesWorkoutSportFilter(w,state.sportFilter)).map(w => {
     const entry = state.logbookEntries.get(String(w.id));
     return entry ? {...w, workoutType:entry.training_type || w.workoutType, notes:[w.notes,entry.note].filter(Boolean).join(" ")} : w;
   });
@@ -885,7 +894,13 @@ function renderWorkoutList() {
   els.workoutList.innerHTML = `
     ${renderWorkoutPager(filtered.length, startIndex, pageWorkouts.length, totalPages)}
     ${pageWorkouts
-      .map((workout) => `
+      .map((workout) => workout.strengthSession ? `
+        <button class="workout-item" type="button" aria-haspopup="dialog" data-strength-logbook-id="${escapeHtml(workout.id)}">
+          <strong>${escapeHtml(workout.title)}</strong>
+          <span>${formatDate(workout.date)} · Kracht · Krachtlogboek</span>
+          <span>${(Array.isArray(workout.strengthSession.exercises) ? workout.strengthSession.exercises : []).flatMap(completedSets).length} uitgevoerde sets</span>
+        </button>
+      ` : `
         <button class="workout-item ${workout.id === state.selectedWorkoutId ? "is-selected" : ""}" type="button" data-workout-id="${escapeHtml(workout.id)}">
           <strong>${escapeHtml(workout.title)}</strong>
           <span>${formatDate(workout.date)} · ${sportLabels[workout.sport]} · ${escapeHtml(workout.workoutType || "general")}</span>
@@ -895,6 +910,47 @@ function renderWorkoutList() {
       .join("")}
     ${renderWorkoutPager(filtered.length, startIndex, pageWorkouts.length, totalPages)}
   `;
+}
+
+function openStrengthLogbookDetail(id) {
+  const workout = projectedLogbook().find(w => String(w.id) === id && w.strengthSession);
+  const dialog = document.querySelector("#strengthLogbookDetail");
+  if (!workout || !dialog || dialog.open || !state.supabaseUser) return;
+  dialog.querySelector("#strengthLogbookDetailTitle").textContent = workout.title;
+  const content = dialog.querySelector("[data-strength-logbook-detail]");
+  const date = document.createElement("p");
+  date.textContent = formatDate(workout.date) + " · Krachtlogboek";
+  content.replaceChildren(date);
+  const list = document.createElement("dl");
+  for (const exercise of Array.isArray(workout.strengthSession.exercises) ? workout.strengthSession.exercises : []) {
+    const sets = completedSets(exercise);
+    if (!sets.length) continue;
+    const label = document.createElement("dt"), detail = document.createElement("dd");
+    label.textContent = exercise.name;
+    detail.textContent = sets.map(set => `${set.reps} × ${set.kg.toLocaleString("nl-NL")} kg`).join(", ");
+    list.append(label, detail);
+  }
+  if (list.childElementCount) content.append(list);
+  else {
+    const empty = document.createElement("p");
+    empty.textContent = "Geen uitgevoerde sets geregistreerd.";
+    content.append(empty);
+  }
+  if (state.workouts.some(w => String(w.id) === id)) {
+    const source = document.createElement("button");
+    source.type = "button";
+    source.className = "ghost-button";
+    source.textContent = "Open activiteitgegevens";
+    source.onclick = () => {
+      dialog.close();
+      state.selectedWorkoutId = workout.id;
+      state.workoutDetailReturnView = "workouts";
+      renderWorkoutDetail();
+      setView("workoutDetail");
+    };
+    content.append(source);
+  }
+  dialog.showModal();
 }
 
 function renderWorkoutPager(total, startIndex, pageCount, totalPages) {
@@ -8556,6 +8612,12 @@ function setAuthGate(user = state.supabaseUser) {
   const nextOwner=user?.id||null;
   if(activeDataOwner!==nextOwner){
     activeDataOwner=nextOwner;privateReferenceOwner=null;RUN_TEST_PROFILE=emptyRunProfile();Z2_RUN_BASELINE=emptyRunBaseline();
+    completedStrengthHistory=[];
+    const strengthDetail=document.querySelector("#strengthLogbookDetail");
+    if(strengthDetail?.open)strengthDetail.close();
+    strengthDetail?.querySelector("[data-strength-logbook-detail]")?.replaceChildren();
+    const strengthTitle=strengthDetail?.querySelector("#strengthLogbookDetailTitle");
+    if(strengthTitle)strengthTitle.textContent="";
     clearWorkoutSession();state.workouts=[];state.selectedWorkoutId=null;state.coachMessages=[];state.cloudLoaded=false;
     if(els.coachMessages)els.coachMessages.textContent="";
     if(els.coachInput)els.coachInput.value="";
@@ -8566,7 +8628,11 @@ function setAuthGate(user = state.supabaseUser) {
     if(els.workoutForm?.reset)els.workoutForm.reset();
     if(els.appShell)els.appShell.hidden=true;
   }
-  if (!strengthLog && document.getElementById("strengthLiveLog")) strengthLog = createStrengthLog(document.getElementById("strengthLiveLog"));
+  if (!strengthLog && document.getElementById("strengthLiveLog")) strengthLog = createStrengthLog(document.getElementById("strengthLiveLog"),{onHistoryChanged(owner,history){
+    if (owner !== activeDataOwner) return;
+    completedStrengthHistory=history;
+    renderWorkoutList();
+  }});
   strengthLog?.resetForUser(user?.id || null);
   v1Workspace.resetForUser(user?.id || null);
   v2.resetForUser(user?.id || null);
@@ -11618,6 +11684,8 @@ function bindEvents() {
       return;
     }
 
+    const strength = event.target.closest("[data-strength-logbook-id]");
+    if (strength) { openStrengthLogbookDetail(strength.dataset.strengthLogbookId); return; }
     const item = event.target.closest("[data-workout-id]");
     if (!item) return;
 

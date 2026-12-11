@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {filterLogbook,localDateKey,daysUntil,plannedComparison,monthGrid,weekMonday,goalProgress,nextWeekCopies,suggestPlanMatches,BACKUP_FORMAT,prepareWorkspaceRestore,planPeriodReview} from "../data/v1Helpers.js";
+import {projectStrengthLogbook,filterLogbook,localDateKey,daysUntil,plannedComparison,monthGrid,weekMonday,goalProgress,nextWeekCopies,suggestPlanMatches,BACKUP_FORMAT,prepareWorkspaceRestore,planPeriodReview} from "../data/v1Helpers.js";
 const workouts=[{id:"1",date:"2026-11-30",title:"Easy Run",workoutType:"z2",durationMin:40,distanceKm:7},{id:"2",date:"2026-11-29",title:"Intervals",workoutType:"threshold",notes:"Test"}];
 test("filters intersect and include date boundaries",()=>{assert.deepEqual(filterLogbook(workouts,{type:"z2",from:"2026-11-30",to:"2026-11-30",query:"EASY"}),[workouts[0]]);assert.deepEqual(filterLogbook(workouts,{query:"test"}),[workouts[1]]);assert.equal(filterLogbook(workouts,{from:"2026-12-01"}).length,0)});
 test("local calendar and countdown",()=>{assert.equal(localDateKey(new Date(2026,10,30)),"2026-11-30");assert.equal(daysUntil("2026-12-12","2026-11-30"),12);assert.equal(daysUntil(null),null)});
@@ -25,4 +25,31 @@ test("period review excludes future plans and never counts a workout twice",()=>
  const conflict=planPeriodReview([a,{...a,id:"q"}],[w],"2026-12-01","2026-12-31","2026-12-06");
  assert.equal(conflict.conflicts,2);assert.equal(conflict.linked,0);
  assert.equal(plannedComparison(a,[w]).distanceDelta,null);
+});
+
+test("native strength is visible by Amsterdam date without creating an analytical workout", () => {
+  const ordinary = {id:"run",date:"2026-12-11",title:"Same title",sport:"running",source:"strava",externalId:"52",load:35};
+  const native = {id:"session",title:"Same title",started_at:"2026-12-10T23:10:00Z",finished_at:"2026-12-11T00:00:00Z",garmin_activity_id:"52"};
+  const workouts = [ordinary], history = [native, {...native,id:"draft",finished_at:null}];
+  const rows = projectStrengthLogbook(workouts,history);
+  assert.equal(rows.length,2);
+  assert.equal(rows[0],ordinary);
+  assert.deepEqual(rows[1],{id:"native-strength:session",date:"2026-12-11",title:"Same title",sport:"strength",workoutType:"strength",strengthSession:native});
+  assert.equal(filterLogbook(rows,{type:"strength",from:"2026-12-11"}).length,1);
+  assert.equal(workouts.length,1);
+  assert.equal(history.length,2);
+});
+
+test("explicit unique native/Garmin identity overlays only the existing list row", () => {
+  const garmin = {id:"canonical",source:"garmin",externalId:"52",sport:"strength",title:"Garmin strength",load:21,date:"2026-12-11"};
+  const native = {id:"session",title:"Sets",started_at:"2026-12-11T08:00:00Z",finished_at:"2026-12-11T08:45:00Z",garmin_activity_id:"52"};
+  const merged = projectStrengthLogbook([garmin],[native,native]);
+  assert.equal(merged.length,1);
+  assert.equal(merged[0].strengthSession,native);
+  assert.equal(merged[0].load,21);
+  assert.equal(garmin.title,"Garmin strength");
+  assert.equal(filterLogbook(merged,{query:"Garmin strength"}).length,1);
+  assert.equal(projectStrengthLogbook([garmin],[{...native,id:"canonical",garmin_activity_id:null}]).length,1);
+  assert.equal(projectStrengthLogbook([garmin],[native,{...native,id:"second-session"}]).length,3);
+  assert.equal(projectStrengthLogbook([garmin,{...garmin,id:"other"}],[native]).length,3);
 });

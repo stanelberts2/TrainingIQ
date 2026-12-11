@@ -3,12 +3,13 @@ import {draftFingerprint,snapshotDraft,reconcileDraft} from "./strengthDraftSync
 import {strengthMuscleVolume,STRENGTH_VOLUME_PERIODS,MUSCLE_HISTORY_LIMIT,strengthMuscleWeeks} from "./strengthMuscleVolume.js";
 import {strengthWeeklyVolume} from "./strengthWeeklyVolume.js";
 async function client(){return (await import("../lib/supabase.js")).getSupabaseClient();}
-export function createStrengthLog(root){
+export function createStrengthLog(root,{onHistoryChanged}={}){
  let owner=null, generation=0, active=null, history=[], busy=false, timerEnd=0, restSeconds=90, favorites=[], templates=[], garmin=[], progressName="", muscleDays=28;
  const el=(tag,txt)=>{const n=document.createElement(tag);if(txt!==undefined)n.textContent=txt;return n;};
  const button=(txt,fn)=>{const b=el("button",txt);b.type="button";b.className="ghost-button";b.disabled=busy;b.onclick=fn;return b;};
  const key=()=> "trainiq-strength-draft:"+owner;
  let status="",sync=null,correction=null;
+ const publishHistory=()=>onHistoryChanged?.(owner,history);
  const metaKey=()=>key()+":cloud";
  function readMeta(){try{return JSON.parse(localStorage.getItem(metaKey())||"null");}catch{return null;}}
  function setMeta(revision,draft){try{localStorage.setItem(metaKey(),JSON.stringify({revision,fingerprint:draftFingerprint(draft)}));}catch{}}
@@ -21,19 +22,19 @@ export function createStrengthLog(root){
  function resolveConflict(useCloud){if(!sync?.conflict)return;if(!confirm(useCloud?"Cloudversie gebruiken? Lokale wijzigingen worden vervangen.":"Lokale versie behouden? De cloudversie wordt vervangen."))return;const remote=sync.remote;if(useCloud){active=snapshotDraft(remote?.draft??null);local();timerEnd=0;}remember(remote);sync.conflict=false;syncLabel(useCloud?"Cloudversie geladen":"Lokale versie wordt gesynchroniseerd");paint();if(!useCloud)scheduleSync();}
  function local(){try{localStorage.setItem(key(),JSON.stringify(active));return true;}catch{return false;}}
  function change(){status=local()?"Concept op dit apparaat opgeslagen":"Concept niet opgeslagen; houd deze pagina open";scheduleSync();paint();}
- async function load(uid){if(sync)clearTimeout(sync.timer);const g=++generation;owner=uid;sync=uid?{known:false,remote:null,conflict:false,pending:null,reading:null,timer:null,message:"Cloudconcept laden…"}:null;active=null;history=[];favorites=[];templates=[];garmin=[];progressName="";muscleDays=28;busy=false;timerEnd=0;restSeconds=90;status="";correction=null;root.replaceChildren();if(!uid)return;
+ async function load(uid){if(sync)clearTimeout(sync.timer);const g=++generation;owner=uid;sync=uid?{known:false,remote:null,conflict:false,pending:null,reading:null,timer:null,message:"Cloudconcept laden…"}:null;active=null;history=[];favorites=[];templates=[];garmin=[];progressName="";muscleDays=28;busy=false;timerEnd=0;restSeconds=90;status="";correction=null;root.replaceChildren();publishHistory();if(!uid)return;
  try{active=JSON.parse(localStorage.getItem(key())||"null");}catch{}
  busy=true;paint();
- try{const {data,error}=await (await client()).from("strength_live_sessions").select("id,title,started_at,finished_at,exercises,garmin_activity_id").eq("user_id",uid).order("finished_at",{ascending:false}).limit(MUSCLE_HISTORY_LIMIT);if(error)throw error;if(g!==generation)return;history=data||[];status="";
+ try{const {data,error}=await (await client()).from("strength_live_sessions").select("id,title,started_at,finished_at,exercises,garmin_activity_id").eq("user_id",uid).order("finished_at",{ascending:false}).limit(MUSCLE_HISTORY_LIMIT);if(error)throw error;if(g!==generation)return;history=data||[];status="";publishHistory();
  const c=await client();const [prefs,activities]=await Promise.all([c.from("strength_log_preferences").select("favorites,templates").eq("user_id",uid).maybeSingle(),c.from("garmin_activity_summary").select("activity_id,activity_name,start_local,activity_type,duration_seconds,avg_hr,max_hr").eq("user_id",uid).order("start_local",{ascending:false}).limit(150)]);if(g!==generation)return;if(prefs.error)throw prefs.error;favorites=prefs.data?.favorites||[];templates=prefs.data?.templates||[];if(activities.error)throw activities.error;garmin=(activities.data||[]).filter(a=>/strength|weight|kraft|kracht/i.test(a.activity_type||""));}
  catch(e){if(g!==generation)return;status="Cloudhistorie niet beschikbaar: "+e.message;}
  if(g===generation){if(active&&history.some(s=>s.id===active.id)){active=null;local();}await readCloud();if(g===generation){busy=false;paint();if(!sync.conflict)scheduleSync();}}}
  async function finish(){if(!active||!finishable(active.exercises)||busy||sync?.conflict)return;const g=generation,s=sync,session=snapshotDraft(active);busy=true;paint();
- try{if(!(await flushDraft())||sync!==s||!s.remote?.revision)throw Error("Synchroniseer het concept voordat je afrondt.");const {data,error}=await (await client()).rpc("strength_finish_active_draft",{p_expected_revision:s.remote.revision,p_session_id:session.id});if(error)throw error;if(g!==generation)return;if(!data||data.id!==session.id)throw Error("Geen opslagbevestiging");const row={...session,finished_at:data.finished_at,user_id:owner};history=[row,...history.filter(x=>x.id!==row.id)];active=snapshotDraft(data.draft??null);remember({revision:data.revision,draft:data.draft??null});local();status="Training opgeslagen in cloud";timerEnd=0;syncLabel("Cloudconcept gesynchroniseerd");}
- catch(e){if(g!==generation)return;status="Opslaan niet bevestigd. "+e.message;try{const {data:existing,error:lookupError}=await (await client()).from("strength_live_sessions").select("id,title,started_at,finished_at,exercises,garmin_activity_id").eq("user_id",owner).eq("id",session.id).maybeSingle();if(g!==generation)return;if(!lookupError&&existing){history=[existing,...history.filter(x=>x.id!==existing.id)];if(active?.id===existing.id){active=null;local();}status="Training opgeslagen in cloud";}}catch{}await readCloud();if(g===generation&&active&&status!=="Training opgeslagen in cloud")status+=" Lokaal concept behouden.";}
+ try{if(!(await flushDraft())||sync!==s||!s.remote?.revision)throw Error("Synchroniseer het concept voordat je afrondt.");const {data,error}=await (await client()).rpc("strength_finish_active_draft",{p_expected_revision:s.remote.revision,p_session_id:session.id});if(error)throw error;if(g!==generation)return;if(!data||data.id!==session.id)throw Error("Geen opslagbevestiging");const row={...session,finished_at:data.finished_at,user_id:owner};history=[row,...history.filter(x=>x.id!==row.id)];publishHistory();active=snapshotDraft(data.draft??null);remember({revision:data.revision,draft:data.draft??null});local();status="Training opgeslagen in cloud";timerEnd=0;syncLabel("Cloudconcept gesynchroniseerd");}
+ catch(e){if(g!==generation)return;status="Opslaan niet bevestigd. "+e.message;try{const {data:existing,error:lookupError}=await (await client()).from("strength_live_sessions").select("id,title,started_at,finished_at,exercises,garmin_activity_id").eq("user_id",owner).eq("id",session.id).maybeSingle();if(g!==generation)return;if(!lookupError&&existing){history=[existing,...history.filter(x=>x.id!==existing.id)];publishHistory();if(active?.id===existing.id){active=null;local();}status="Training opgeslagen in cloud";}}catch{}await readCloud();if(g===generation&&active&&status!=="Training opgeslagen in cloud")status+=" Lokaal concept behouden.";}
  if(g===generation){busy=false;paint();}}
  async function savePrefs(nextFavorites,nextTemplates){if(busy)return;const g=generation,uid=owner;busy=true;paint();try{const {error}=await (await client()).from("strength_log_preferences").upsert({user_id:uid,favorites:nextFavorites,templates:nextTemplates},{onConflict:"user_id"});if(error)throw error;if(g!==generation)return;favorites=nextFavorites;templates=nextTemplates;status="Voorkeuren opgeslagen";}catch(e){if(g!==generation)return;status="Voorkeuren niet opgeslagen: "+e.message;}if(g===generation){busy=false;paint();}}
- async function linkGarmin(session,id){if(busy)return;const g=generation,uid=owner;busy=true;paint();try{const {error}=await (await client()).from("strength_live_sessions").update({garmin_activity_id:id||null}).eq("id",session.id).eq("user_id",uid).select("id").single();if(error)throw error;if(g!==generation)return;session.garmin_activity_id=id||null;status="Garmin-koppeling opgeslagen";}catch(e){if(g!==generation)return;status="Koppelen mislukt: "+e.message;}if(g===generation){busy=false;paint();}}
+ async function linkGarmin(session,id){if(busy)return;const g=generation,uid=owner;busy=true;paint();try{const {error}=await (await client()).from("strength_live_sessions").update({garmin_activity_id:id||null}).eq("id",session.id).eq("user_id",uid).select("id").single();if(error)throw error;if(g!==generation)return;session.garmin_activity_id=id||null;publishHistory();status="Garmin-koppeling opgeslagen";}catch(e){if(g!==generation)return;status="Koppelen mislukt: "+e.message;}if(g===generation){busy=false;paint();}}
  async function deleteSession(session){
   if(busy||correction||!confirm("Deze krachttraining definitief verwijderen uit je krachtlogboek?"))return;
   const g=generation,uid=owner;busy=true;status="Training verwijderen…";paint();
@@ -41,7 +42,7 @@ export function createStrengthLog(root){
    const {data,error}=await (await client()).from("strength_live_sessions").delete().eq("id",session.id).eq("user_id",uid).select("id").single();
    if(g!==generation)return;
    if(error||data?.id!==session.id)throw error||Error("Verwijderen niet bevestigd.");
-   history=history.filter(item=>item.id!==session.id);status="Krachttraining verwijderd.";
+   history=history.filter(item=>item.id!==session.id);publishHistory();status="Krachttraining verwijderd.";
   }catch(e){if(g===generation)status="Krachttraining niet verwijderd: "+e.message;}
   if(g===generation){busy=false;paint();}
  }
@@ -69,7 +70,7 @@ export function createStrengthLog(root){
    }else if(error||data?.id!==edit.id){
     status=error?.code==="PGRST202"?"Correcties zijn nog niet beschikbaar in de cloud.":"Correctie niet bevestigd. Je invoer is behouden; probeer opnieuw.";
    }else{
-    history=history.map(item=>item.id===data.id?data:item);correction=null;status="Correctie opgeslagen.";
+    history=history.map(item=>item.id===data.id?data:item);publishHistory();correction=null;status="Correctie opgeslagen.";
    }
   }catch{if(g===generation)status="Correctie niet bevestigd. Je invoer is behouden; probeer opnieuw.";}
   if(g===generation){busy=false;paint();}
