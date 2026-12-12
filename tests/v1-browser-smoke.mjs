@@ -41,7 +41,7 @@ class Query{
     data=[row];
    }
    if(this.op==="update")data.forEach(r=>Object.assign(r,this.payload));
-   if(this.op==="delete")for(const r of data)rows.splice(rows.indexOf(r),1);
+   if(this.op==="delete"){if(this.table==="strength_live_sessions")throw Error("Direct strength deletion is forbidden");for(const r of data)rows.splice(rows.indexOf(r),1);}
    if(this.orders.length)data=[...data].sort((a,b)=>{for(const [k,asc] of this.orders){const n=String(a[k]??"").localeCompare(String(b[k]??""));if(n)return asc?n:-n;}return 0;});
    if(this.bounds)data=data.slice(this.bounds[0],this.bounds[1]+1);
    if(this.columns?.includes("strava_avg_watts:"))data=data.map(row=>({...row,...Object.fromEntries(this.columns.split(",").filter(c=>c.startsWith("strava_")).map(c=>{
@@ -51,9 +51,14 @@ class Query{
   }catch(e){return Promise.reject(e).then(resolve,reject);}
  }
 }
-globalThis.simulateStrengthConcurrentEdit=()=>{tables.strength_live_sessions[0].title="Remote update";};
+globalThis.simulateStrengthConcurrentEdit=(title="Remote update")=>{tables.strength_live_sessions[0]={...tables.strength_live_sessions[0],title};};
 export function createClient(){
- return {from:table=>new Query(table),rpc:async(name,args)=>{if(name==="strength_correct_completed_session"){const row=(tables.strength_live_sessions||[]).find(r=>r.id===args.p_session_id&&r.user_id===owner);if(!row||row.title!==args.p_expected_title||JSON.stringify(row.exercises)!==JSON.stringify(args.p_expected_exercises))return {data:null,error:{code:"40001"}};row.title=args.p_title;row.exercises=args.p_exercises;return {data:structuredClone(row),error:null};}if(name!=="strength_finish_active_draft")return {data:"complete",error:null};const draft=(tables.strength_active_drafts||[]).find(r=>r.user_id===owner&&r.revision===args.p_expected_revision);if(!draft||draft.draft?.id!==args.p_session_id)return {data:null,error:{message:"revision changed"}};const finished_at=new Date().toISOString();const row={...draft.draft,user_id:owner,finished_at};(tables.strength_live_sessions||(tables.strength_live_sessions=[])).push(row);draft.draft=null;draft.revision="finished-revision";return {data:{id:row.id,finished_at,revision:draft.revision,draft:null},error:null};},auth:{getUser:async()=>({data:{user},error:null}),getSession:async()=>({data:{session:null},error:null}),signOut:async()=>{user=null;return {error:null};}},functions:{invoke:async(name)=>({data:name==="garmin-connection-check"?{status:"connected",range:{startDate:"2026-11-24",endDate:"2026-11-30"},sources:[{name:"hrv",state:"data",count:7},{name:"sleep",state:"empty",count:0}]}:{},error:null})}};
+ return {from:table=>new Query(table),rpc:async(name,args)=>{if(name==="strength_delete_completed_session"){
+  const rows=tables.strength_live_sessions||[];
+  const idx=rows.findIndex(r=>r.id===args.p_session_id&&r.user_id===owner&&r.started_at===args.p_expected_started_at&&r.finished_at===args.p_expected_finished_at&&r.title===args.p_expected_title&&JSON.stringify(r.exercises)===JSON.stringify(args.p_expected_exercises)&&(r.garmin_activity_id??null)===args.p_expected_garmin_activity_id);
+  if(idx<0)return {data:null,error:{code:"40001"}};
+  return {data:rows.splice(idx,1)[0].id,error:null};
+ }if(name==="strength_correct_completed_session"){const row=(tables.strength_live_sessions||[]).find(r=>r.id===args.p_session_id&&r.user_id===owner);if(!row||row.title!==args.p_expected_title||JSON.stringify(row.exercises)!==JSON.stringify(args.p_expected_exercises))return {data:null,error:{code:"40001"}};row.title=args.p_title;row.exercises=args.p_exercises;return {data:structuredClone(row),error:null};}if(name!=="strength_finish_active_draft")return {data:"complete",error:null};const draft=(tables.strength_active_drafts||[]).find(r=>r.user_id===owner&&r.revision===args.p_expected_revision);if(!draft||draft.draft?.id!==args.p_session_id)return {data:null,error:{message:"revision changed"}};const finished_at=new Date().toISOString();const row={...draft.draft,user_id:owner,finished_at};(tables.strength_live_sessions||(tables.strength_live_sessions=[])).push(row);draft.draft=null;draft.revision="finished-revision";return {data:{id:row.id,finished_at,revision:draft.revision,draft:null},error:null};},auth:{getUser:async()=>({data:{user},error:null}),getSession:async()=>({data:{session:null},error:null}),signOut:async()=>{user=null;return {error:null};}},functions:{invoke:async(name)=>({data:name==="garmin-connection-check"?{status:"connected",range:{startDate:"2026-11-24",endDate:"2026-11-30"},sources:[{name:"hrv",state:"data",count:7},{name:"sleep",state:"empty",count:0}]}:{},error:null})}};
 }
 `;
 const browser=await chromium.launch({headless:true,executablePath:process.env.TRAINIQ_CHROMIUM_PATH||undefined});
@@ -161,11 +166,18 @@ try{
  await strength.getByRole("button",{name:"Training verwijderen",exact:true}).click();
  await nav("workouts");await strengthRow.waitFor();
  await nav("strength");
-
+ // Re-label the server-side row only, leaving the confirmation's snapshot stale.
+ await page.evaluate(()=>globalThis.simulateStrengthConcurrentEdit("Later update"));
+ await strength.getByRole("button",{name:"Training verwijderen",exact:true}).click();
+ await strength.getByText("Deze training is gewijzigd of niet meer beschikbaar.",{exact:false}).waitFor();
+ await nav("workouts");await strengthRow.waitFor();
+ await nav("strength");
+ await strength.getByRole("button",{name:"Historie en Garmin vernieuwen"}).click();
+ await strength.locator("summary").filter({hasText:"Later update"}).click();
  await strength.getByRole("button",{name:"Training verwijderen",exact:true}).click();
  await strength.getByText("Krachttraining verwijderd.",{exact:true}).waitFor();
  await nav("workouts");
- assert.equal(await strengthRow.count(),0);
+ assert.equal(await page.locator("#workoutList").getByRole("button",{name:/Remote update|Later update/}).count(),0);
 
  await nav("trainingLoad");const trainingLoad=page.locator("#v2LoadContent");
  await trainingLoad.locator(".v2-bars").waitFor();await trainingLoad.getByText("Maandoverzicht · afgelopen 3 maanden",{exact:true}).click();

@@ -1,4 +1,4 @@
-import { createStrengthLog } from "./data/strengthLiveLog.js";
+import { createStrengthLog } from "./data/strengthLiveLog.js?v=completed-delete-1";
 import { validSet } from "./data/strengthLogModel.js";
 import { summarizeMeasuredErg } from "./data/ergMeasuredSummary.js";
 import { stationHistory } from "./data/hyroxStationHistory.js";
