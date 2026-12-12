@@ -87,3 +87,70 @@ begin
  exception when serialization_failure then null;end;
 end$$;
 reset role;
+
+-- User-confirmed deletion is available only through the exact-snapshot RPC.
+\ir ../supabase/strength_completed_delete.sql
+do $$begin
+ if has_schema_privilege('anon','trainingiq_internal','USAGE')
+ or has_function_privilege('anon','public.strength_delete_completed_session(uuid,timestamptz,timestamptz,text,jsonb,text)','EXECUTE')
+ or has_function_privilege('anon','trainingiq_internal.delete_completed_strength(uuid,timestamptz,timestamptz,text,jsonb,text)','EXECUTE')
+ or not has_function_privilege('authenticated','public.strength_delete_completed_session(uuid,timestamptz,timestamptz,text,jsonb,text)','EXECUTE')
+ or has_table_privilege('authenticated','public.strength_live_sessions','DELETE') then
+  raise exception 'incorrect delete grants';
+ end if;
+end$$;
+set role authenticated;
+select set_config('request.jwt.claim.sub','11111111-1111-1111-1111-111111111111',false);
+do $$
+declare
+ before_delete public.strength_live_sessions%rowtype;
+ procedure_result uuid;
+ draft_before jsonb;
+begin
+ select * into strict before_delete from public.strength_live_sessions where id='33333333-3333-3333-3333-333333333333';
+ select to_jsonb(d) into strict draft_before from public.strength_active_drafts d;
+ begin
+  delete from public.strength_live_sessions where id=before_delete.id;
+  raise exception 'direct table delete was allowed';
+ exception when insufficient_privilege then null;end;
+ begin
+  perform public.strength_delete_completed_session(before_delete.id,before_delete.started_at,before_delete.finished_at,'Stale name',before_delete.exercises,before_delete.garmin_activity_id);
+  raise exception 'stale title accepted';
+ exception when serialization_failure then null;end;
+ begin
+  perform public.strength_delete_completed_session(before_delete.id,before_delete.started_at,before_delete.finished_at,before_delete.title,'[]',before_delete.garmin_activity_id);
+  raise exception 'stale sets accepted';
+ exception when serialization_failure then null;end;
+ begin
+  perform public.strength_delete_completed_session(before_delete.id,before_delete.started_at,before_delete.finished_at,before_delete.title,before_delete.exercises,null);
+  raise exception 'stale Garmin link accepted';
+ exception when serialization_failure then null;end;
+ perform set_config('request.jwt.claim.sub','22222222-2222-2222-2222-222222222222',false);
+ begin
+  perform public.strength_delete_completed_session(before_delete.id,before_delete.started_at,before_delete.finished_at,before_delete.title,before_delete.exercises,before_delete.garmin_activity_id);
+  raise exception 'cross-owner deletion accepted';
+ exception when serialization_failure then null;end;
+ perform set_config('request.jwt.claim.sub','',false);
+ begin
+  perform public.strength_delete_completed_session(before_delete.id,before_delete.started_at,before_delete.finished_at,before_delete.title,before_delete.exercises,before_delete.garmin_activity_id);
+  raise exception 'missing identity accepted';
+ exception when insufficient_privilege then null;end;
+ perform set_config('request.jwt.claim.sub','11111111-1111-1111-1111-111111111111',false);
+ procedure_result:=public.strength_delete_completed_session(before_delete.id,before_delete.started_at,before_delete.finished_at,before_delete.title,before_delete.exercises,before_delete.garmin_activity_id);
+ if procedure_result is distinct from before_delete.id then raise exception 'delete receipt mismatch'; end if;
+ if exists(select from public.strength_live_sessions where id=before_delete.id)
+ or not exists(select from public.strength_live_sessions where id='66666666-6666-6666-6666-666666666666')
+ or (select to_jsonb(d) from public.strength_active_drafts d) is distinct from draft_before then
+  raise exception 'incorrect finished rows or draft after deletion';
+ end if;
+ begin
+  perform public.strength_delete_completed_session(before_delete.id,before_delete.started_at,before_delete.finished_at,before_delete.title,before_delete.exercises,before_delete.garmin_activity_id);
+  raise exception 'repeat deletion wrongly confirmed';
+ exception when serialization_failure then null;end;
+end$$;
+reset role;
+do $$begin
+ if not exists(select from public.garmin_activity_summary where activity_id='123') then
+  raise exception 'linked Garmin activity was removed';
+ end if;
+end$$;

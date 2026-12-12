@@ -36,14 +36,22 @@ export function createStrengthLog(root,{onHistoryChanged}={}){
  async function savePrefs(nextFavorites,nextTemplates){if(busy)return;const g=generation,uid=owner;busy=true;paint();try{const {error}=await (await client()).from("strength_log_preferences").upsert({user_id:uid,favorites:nextFavorites,templates:nextTemplates},{onConflict:"user_id"});if(error)throw error;if(g!==generation)return;favorites=nextFavorites;templates=nextTemplates;status="Voorkeuren opgeslagen";}catch(e){if(g!==generation)return;status="Voorkeuren niet opgeslagen: "+e.message;}if(g===generation){busy=false;paint();}}
  async function linkGarmin(session,id){if(busy)return;const g=generation,uid=owner;busy=true;paint();try{const {error}=await (await client()).from("strength_live_sessions").update({garmin_activity_id:id||null}).eq("id",session.id).eq("user_id",uid).select("id").single();if(error)throw error;if(g!==generation)return;session.garmin_activity_id=id||null;publishHistory();status="Garmin-koppeling opgeslagen";}catch(e){if(g!==generation)return;status="Koppelen mislukt: "+e.message;}if(g===generation){busy=false;paint();}}
  async function deleteSession(session){
-  if(busy||correction||!confirm("Deze krachttraining definitief verwijderen uit je krachtlogboek?"))return;
-  const g=generation,uid=owner;busy=true;status="Training verwijderen…";paint();
+  if(!owner||busy||correction||!confirm(`‘${session.title}’ definitief uit je krachtlogboek verwijderen? Een gekoppelde Garmin-activiteit blijft behouden.`))return;
+  const g=generation;busy=true;status="Training verwijderen…";paint();
   try{
-   const {data,error}=await (await client()).from("strength_live_sessions").delete().eq("id",session.id).eq("user_id",uid).select("id").single();
+   const {data,error}=await (await client()).rpc("strength_delete_completed_session",{
+    p_session_id:session.id,p_expected_started_at:session.started_at,p_expected_finished_at:session.finished_at,
+    p_expected_title:session.title,p_expected_exercises:session.exercises,p_expected_garmin_activity_id:session.garmin_activity_id??null
+   });
    if(g!==generation)return;
-   if(error||data?.id!==session.id)throw error||Error("Verwijderen niet bevestigd.");
-   history=history.filter(item=>item.id!==session.id);publishHistory();status="Krachttraining verwijderd.";
-  }catch(e){if(g===generation)status="Krachttraining niet verwijderd: "+e.message;}
+   if(error?.code==="40001"){
+    status="Deze training is gewijzigd of niet meer beschikbaar. Vernieuw de historie voordat je het opnieuw probeert.";
+   }else if(error||data!==session.id){
+    status=error?.code==="PGRST202"?"Verwijderen is nog niet beschikbaar in de cloud.":"Verwijderen niet bevestigd. Vernieuw de historie en probeer opnieuw.";
+   }else{
+    history=history.filter(item=>item.id!==session.id);publishHistory();status="Krachttraining verwijderd.";
+   }
+  }catch{if(g===generation)status="Verwijderen niet bevestigd. Vernieuw de historie en probeer opnieuw.";}
   if(g===generation){busy=false;paint();}
  }
  function beginCorrection(session){
