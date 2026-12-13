@@ -18,6 +18,7 @@ import {
   isEligibleZ2Run,
 } from "./data/analysisClassification.js";
 import {
+  ANALYSIS_LAP_SOURCES,
   analysisLapSourceLabel,
   getPreferredAnalysisLaps,
 } from "./data/analysisLaps.js";
@@ -1246,13 +1247,16 @@ function renderLoadAnalysis() {
 }
 
 function renderIntensityFamilyDetail(kind, title, subtitle) {
-  const sourceSessions = intensitySessions(kind);
+  const candidates = intensityCandidates(kind, { overviewOnly: true });
+  const sourceSessions = candidates.filter(intensitySessionIsUsable);
   const sessions = intensitySessionsForPeriod(sourceSessions, state.intensityPeriodMonths, 0);
   const previous = intensitySessionsForPeriod(sourceSessions, state.intensityPeriodMonths, 1);
-  const incomplete = intensityIncompleteSessions(kind);
+  const incomplete = candidates.filter((session) => !intensitySessionIsUsable(session));
   const latest = sessions[0] || null;
   const best = kind === "vo2" ? bestVo2Session(sessions) : null;
-  const comparablePrevious = latest ? comparableIntensitySessions(latest, sourceSessions).filter((session) => new Date(session.workout.date) < new Date(latest.workout.date)) : previous;
+  const comparablePrevious = kind === "threshold" && latest
+    ? comparableIntensitySessions(latest, sourceSessions).filter((session) => new Date(session.workout.date) < new Date(latest.workout.date))
+    : [];
   const currentStats = intensityStats(sessions, kind);
   const previousStats = intensityStats(previous, kind);
   const allStats = intensityStats(sourceSessions, kind);
@@ -1298,7 +1302,7 @@ function renderIntensityFamilyDetail(kind, title, subtitle) {
         ${renderIntensityDataQualityPanel(quality, kind)}
         ${renderIntensityVisualSummary(kind, trendData, currentStats, yearBackStats, yearBackText)}
         ${kind === "vo2" ? renderVo2QualitySummary(sessions, latest, best) : ""}
-        ${latest ? renderIntensityRepComparison(kind, latest, comparablePrevious) : ""}
+        ${kind === "threshold" && latest ? renderThresholdBlockComparison(latest, comparablePrevious) : ""}
         ${renderIntensitySessionList(kind, sourceSessions)}
       ` : `<p class="empty-state">Nog geen bruikbare ${escapeHtml(title)} data.</p>`}
     </article>
@@ -1629,17 +1633,17 @@ function renderVo2QualitySummary(sessions, latest, best) {
   `;
 }
 
-function renderIntensityRepComparison(kind, latest, previous) {
+function renderThresholdBlockComparison(latest, previous) {
   const rows = latest.metrics.rows || [];
   if (!rows.length) {
-    return `<p class="empty-state">Geen werkblokken gevonden in de meest recente ${kind === "vo2" ? "VO2" : "threshold"} sessie.</p>`;
+    return `<p class="empty-state">Geen werkblokken gevonden in de meest recente thresholdsessie.</p>`;
   }
   const unitLabel = intensityWorkoutIsRun(latest.workout) ? "Pace /km" : "Pace";
 
   return `
     <div class="intensity-block">
       <div class="z2-list-header">
-        <strong>${kind === "vo2" ? "Rep-by-rep vergelijking" : "Blokvergelijking"}</strong>
+        <strong>Blokvergelijking</strong>
         <span>${escapeHtml(latest.workout.title || "Training")} · ${formatDate(latest.workout.date)}</span>
       </div>
       <div class="intensity-rep-table">
@@ -1723,28 +1727,29 @@ function collectIntensityRows(kind) {
     .filter((row) => row.durationSeconds || row.distanceMeters || row.paceSecPerKm);
 }
 
-function intensitySessions(kind) {
-  return sortedWorkouts()
-    .filter((workout) => kind === "vo2" ? Boolean(vo2ProfileForWorkout(workout)) : Boolean(thresholdProfileForWorkout(workout)))
-    .map((workout) => ({
+function intensityCandidates(kind, { overviewOnly = false } = {}) {
+  return sortedWorkouts().flatMap((workout) => {
+    const profile = kind === "vo2" ? vo2ProfileForWorkout(workout) : thresholdProfileForWorkout(workout);
+    if (!profile) return [];
+    // A few fast automatic segments do not turn an otherwise unlabeled run
+    // into a threshold reference. Explicit threshold sessions keep their analysis.
+    if (overviewOnly && profile.key === "threshold_lap_detected"
+      && preferredAnalysisLapSelection(workout).source === ANALYSIS_LAP_SOURCES.AUTOMATIC) return [];
+    return [{
       workout,
       kind,
-      profileKey: intensityProfileKey(kind, workout),
+      profileKey: profile.key,
       metrics: kind === "vo2" ? vo2SessionMetrics(workout) : thresholdSessionMetrics(workout),
-    }))
-    .filter((session) => intensitySessionIsUsable(session));
+    }];
+  });
+}
+
+function intensitySessions(kind) {
+  return intensityCandidates(kind).filter(intensitySessionIsUsable);
 }
 
 function intensityIncompleteSessions(kind) {
-  return sortedWorkouts()
-    .filter((workout) => kind === "vo2" ? Boolean(vo2ProfileForWorkout(workout)) : Boolean(thresholdProfileForWorkout(workout)))
-    .map((workout) => ({
-      workout,
-      kind,
-      profileKey: intensityProfileKey(kind, workout),
-      metrics: kind === "vo2" ? vo2SessionMetrics(workout) : thresholdSessionMetrics(workout),
-    }))
-    .filter((session) => !intensitySessionIsUsable(session));
+  return intensityCandidates(kind).filter((session) => !intensitySessionIsUsable(session));
 }
 
 function intensitySessionIsUsable(session) {
