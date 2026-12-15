@@ -23,7 +23,10 @@ const runningFixture=(id,title,date,reps,type="run")=>{
  });
  return {id,user_id:owner,source:"manual",date,sport:"running",title,workout_type:type,duration_min:offset/60,distance_km:reps.reduce((n,r)=>n+r[0],0)/1000,raw_payload:{},workout_laps,workout_segments:[]};
 };
+const kmReps=[[1000,355,"warmup"],...Array.from({length:4},()=>[[1000,230,"work"],[250,90,"recovery"]]).flat(),[1000,355,"cooldown"]];
 tables.workouts.push(
+ runningFixture("fixture-vo2-km","VO2 4x1km synthetic","2026-11-02",kmReps,"vo2max"),
+ runningFixture("fixture-z2-km","Zone 2 with 4x1km in title","2026-11-03",kmReps,"z2"),
  runningFixture("fixture-threshold","Threshold test 3x8","2026-10-19",[[1000,360,"warmup"],[1800,480,"work"],[250,90,"recovery"],[1800,480,"work"],[250,90,"recovery"],[1800,480,"work"]],"threshold"),
  runningFixture("fixture-automatic","Duurloop automatische segments","2026-11-18",[[2000,720,"warmup","automatic"],...Array.from({length:5},()=>[[1000,270,"work","automatic"],[200,90,"work","automatic"]]).flat(),[1000,330,"work","automatic"]]),
  runningFixture("fixture-vo2","VO2 test 8x400m","2026-10-25",[[1500,600,"warmup","intervals_icu_manual"],...Array.from({length:8},(_,i)=>[[400,92+(i%3),"work","intervals_icu_manual"],[120,60,"recovery","intervals_icu_manual"]]).flat()],"vo2max"),
@@ -121,6 +124,8 @@ try{
  assert.equal(await intensity.getByText("Rep-by-rep vergelijking",{exact:true}).count(),0);
  await intensity.locator("details summary").first().click();
  await intensity.getByRole("button",{name:/VO2 test 8x400m/}).waitFor();
+ assert.match(await intensity.getByRole("button",{name:/VO2 4x1km synthetic/}).textContent({timeout:3000}),/4\/4 reps/);
+ assert.equal(await intensity.getByRole("button",{name:/Zone 2 with 4x1km in title/}).count(),0);
  await nav("hyrox");await page.locator("#v2HyroxContent .v2-kpi").first().waitFor();
  await nav("analysis");await page.locator("[data-analysis-tab]").selectOption("hyrox");
  await page.getByText("Stationshistorie",{exact:true}).click();

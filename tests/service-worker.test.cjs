@@ -124,7 +124,7 @@ test("query-bearing non-navigation requests are not intercepted",()=>{const env=
 test("versioned public entrypoint is precached and remains available offline",async()=>{
  const env=setup(async()=>{throw Error("offline")});
  await env.dispatch("install").done();
- for(const path of ["app.js?v=pages-release-v2","styles.css?v=pages-release-v2","data/hyroxStationHistory.js","app.js?v=icu-hover-9","styles.css?v=icu-hover-9","data/v2Dashboard.js?v=icu-hover-9","app.js?v=analysis-overview-1","styles.css?v=strength-logbook-2","data/strengthLiveLog.js?v=completed-delete-1"]){
+ for(const path of ["app.js?v=pages-release-v2","styles.css?v=pages-release-v2","data/hyroxStationHistory.js","app.js?v=icu-hover-9","styles.css?v=icu-hover-9","data/v2Dashboard.js?v=icu-hover-9","app.js?v=analysis-overview-2","styles.css?v=strength-logbook-2","data/strengthLiveLog.js?v=completed-delete-1"]){
   const event=env.dispatch("fetch",{method:"GET",url:SCOPE+path,mode:"cors"});
   assert.equal((await event.responsePromise).marker,"precache");
  }

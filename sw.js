@@ -11,7 +11,7 @@ const APP_FILES = [
   "./styles.css?v=icu-hover-9",
   "./app.js?v=icu-hover-9",
   "./styles.css?v=strength-logbook-2",
-  "./app.js?v=analysis-overview-1",
+  "./app.js?v=analysis-overview-2",
   "./data/v2Dashboard.js?v=icu-hover-9",
   "./data/v1Workspace.js?v=review-2026-12-08",
   "./manifest.webmanifest",
