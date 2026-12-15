@@ -1729,7 +1729,9 @@ function collectIntensityRows(kind) {
 
 function intensityCandidates(kind, { overviewOnly = false } = {}) {
   return sortedWorkouts().flatMap((workout) => {
-    const profile = kind === "vo2" ? vo2ProfileForWorkout(workout) : thresholdProfileForWorkout(workout);
+    const profile = kind === "vo2"
+      ? vo2ProfileForWorkout(workout, { overviewOnly })
+      : thresholdProfileForWorkout(workout);
     if (!profile) return [];
     // A few fast automatic segments do not turn an otherwise unlabeled run
     // into a threshold reference. Explicit threshold sessions keep their analysis.
@@ -2263,7 +2265,7 @@ function isExcludedFromZ2Analysis(workout) {
   );
 }
 
-function isZ2Workout(workout) {
+function isZ2Workout(workout, { ignoreAutoVo2WarmupCooldown = false } = {}) {
   const override = String(workout.rawPayload?.reviewContext?.overrideAnalysisFamily || "").toLowerCase();
   if (override) return override === "z2";
 
@@ -2273,7 +2275,11 @@ function isZ2Workout(workout) {
   const category = String(workout.rawPayload?.reviewContext?.bulkCategory || "").toLowerCase();
   const structure = String(workout.rawPayload?.reviewContext?.structureText || "").toLowerCase();
   const haystack = `${title} ${type} ${goal} ${category} ${structure}`;
-  const hasZ2Lap = analysisLapsForWorkout(workout).some((interval) => interval.effortGoal === "z2");
+  const hasZ2Lap = analysisLapsForWorkout(workout).some((interval) => (
+    interval.effortGoal === "z2"
+    && !(ignoreAutoVo2WarmupCooldown && interval.rawPayload?.autoVo2RunLabel === true
+      && ["warmup", "cooldown"].includes(interval.lapRole))
+  ));
   if (goal === "z2_under_overs" || category === "z2_under_overs" || category === "threshold_under_overs") {
     return false;
   }
@@ -7254,7 +7260,13 @@ function vo2ProfileForWorkout(workout, options = {}) {
     || type === "vo2max";
 
   if (!hasVo2Signal) return null;
-  if (isZ2Workout(workout)) return null;
+  // Only in the overview, automatic easy warmup/cooldown labels should not
+  // disqualify an explicitly named VO2 run. Keep other Z2 evidence intact.
+  const ignoreAutoVo2WarmupCooldown = options.overviewOnly === true
+    && workout.sport === "running"
+    && /\b(?:vo2(?:max)?|v02(?:max)?)\b/.test(title)
+    && !/\b(?:z2|zone[ -]?2)\b/.test(title);
+  if (isZ2Workout(workout, { ignoreAutoVo2WarmupCooldown })) return null;
   if (/hyrox|stations|wedstrijd|race|compromised|compromissed/.test(haystack) && !/(vo2|v02|vo2max|vo2 max)/.test(haystack)) return null;
   if (/threshold|treshold|drempel|tempo/.test(haystack) && !/(vo2|v02|vo2max|vo2 max|norwegian|norweigan|4x4|4\s*x\s*4|4x\s*4|4\s*min|4['’])/.test(haystack)) return null;
   if (/(upper|lower|fullbody|full body|legday|kracht|strength|rehab)/.test(haystack) && !/(run|hardloop|interval|vo2|v02|norwegian|norweigan|4x4|4\s*x\s*4|4x1k|4\s*x\s*1k)/.test(haystack)) return null;
