@@ -67,35 +67,16 @@ Deno.serve(async (req) => {
       ]);
       const rows = mapStravaActivityToWorkoutRows(activity, laps, user.id, streams);
 
-      const { error: workoutError } = await supabase
-        .from("workouts")
-        .upsert(rows.workout, { onConflict: "id" });
-
-      if (workoutError) throw workoutError;
-
-      const { data: existingLaps, error: existingLapsError } = await supabase
-        .from("workout_laps")
-        .select("lap_index, exercise_type, lap_role, effort_goal")
-        .eq("workout_id", rows.workout.id);
-
-      if (existingLapsError) throw existingLapsError;
-
-      if (rows.laps.length) {
-        const lapsToInsert = mergeManualLapMetadata(rows.laps, existingLaps || []);
-
-        const { error: deleteLapsError } = await supabase
-          .from("workout_laps")
-          .delete()
-          .eq("workout_id", rows.workout.id);
-
-        if (deleteLapsError) throw deleteLapsError;
-
-        const { error: insertLapsError } = await supabase
-          .from("workout_laps")
-          .insert(lapsToInsert);
-
-        if (insertLapsError) throw insertLapsError;
-      }
+      // Bulk sync discovers new workouts, but must never overwrite existing reviews or laps.
+      // The service-only RPC inserts the workout and its laps in one transaction.
+      const { data: inserted, error: workoutError } = await supabase.rpc("insert_new_strava_workout", {
+        p_user_id: user.id,
+        p_workout: rows.workout,
+        p_laps: rows.laps,
+      });
+      if (workoutError) throw new Error(workoutError.message || "Strava-opslag mislukt.");
+      if (inserted === false) continue;
+      if (inserted !== true) throw new Error("Onverwacht resultaat bij Strava-opslag.");
 
       await supabase.from("strava_import_logs").insert({
         user_id: user.id,
@@ -131,19 +112,3 @@ Deno.serve(async (req) => {
     return errorResponse(message, 400, req);
   }
 });
-
-function mergeManualLapMetadata(laps, existingLaps) {
-  const existingByIndex = new Map(existingLaps.map((lap) => [Number(lap.lap_index), lap]));
-
-  return laps.map((lap) => {
-    const existing = existingByIndex.get(Number(lap.lap_index));
-    if (!existing) return lap;
-
-    return {
-      ...lap,
-      exercise_type: existing.exercise_type || lap.exercise_type || "",
-      lap_role: existing.lap_role || lap.lap_role || "work",
-      effort_goal: existing.effort_goal || lap.effort_goal || "",
-    };
-  });
-}
